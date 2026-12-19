@@ -24,11 +24,13 @@ test("explore a dashboard and chart a query onto a new one", async ({ page }) =>
     await byStatus.getByRole("button", { name: "Actions for Orders by status" }).click();
     await page.getByRole("menuitem", { name: "Show data" }).click();
     await expect(byStatus.getByRole("table")).toContainText("shipped");
+    // Let the menu finish closing before opening another one.
+    await expect(page.getByRole("menu")).toHaveCount(0);
   });
 
   await test.step("open a widget's query and chart it", async () => {
     await page.getByRole("button", { name: "Actions for Revenue by month" }).click();
-    await page.getByRole("menuitem", { name: "Open query in editor" }).click();
+    await page.getByRole("menu").getByRole("menuitem", { name: "Open query in editor" }).click();
     await expect(page).toHaveURL(/\/editor$/);
     await page.getByRole("button", { name: "Run", exact: true }).click();
     await expect(page.getByRole("tabpanel", { name: "Results" }).getByText(/\d+ rows/)).toBeVisible();
