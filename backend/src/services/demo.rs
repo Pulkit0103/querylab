@@ -16,10 +16,65 @@ use axum::http::Method;
 use uuid::Uuid;
 
 use crate::{
-    database::{demo as repo, library, users},
+    database::{dashboards, demo as repo, library, users},
     errors::AppResult,
+    models::dashboards::{ChartConfig, ChartKind},
     state::AppState,
 };
+
+/// A chart of the example dashboard.
+struct ExampleWidget {
+    /// Name of the example saved query it charts.
+    query: &'static str,
+    title: &'static str,
+    kind: ChartKind,
+    x: Option<&'static str>,
+    y: &'static [&'static str],
+    width: i16,
+}
+
+const EXAMPLE_WIDGETS: &[ExampleWidget] = &[
+    ExampleWidget {
+        query: "Monthly revenue trend",
+        title: "Revenue by month",
+        kind: ChartKind::Area,
+        x: Some("month"),
+        y: &["revenue"],
+        width: 4,
+    },
+    ExampleWidget {
+        query: "Order status breakdown",
+        title: "Orders by status",
+        kind: ChartKind::Pie,
+        x: Some("status"),
+        y: &["orders"],
+        width: 2,
+    },
+    ExampleWidget {
+        query: "Revenue by country (view)",
+        title: "Revenue by country",
+        kind: ChartKind::Bar,
+        x: Some("country"),
+        y: &["revenue"],
+        width: 2,
+    },
+    ExampleWidget {
+        query: "Headcount and payroll by department",
+        title: "Headcount by department",
+        kind: ChartKind::Bar,
+        x: Some("department"),
+        y: &["employees"],
+        width: 2,
+    },
+    ExampleWidget {
+        query: "Top customers by revenue",
+        title: "Top customers",
+        kind: ChartKind::Table,
+        x: None,
+        y: &[],
+        width: 2,
+    },
+];
 
 /// Visitors' history and saved items are kept this long.
 pub const RETENTION_HOURS: i32 = 24;
@@ -45,6 +100,9 @@ const ALLOWED_WRITES: &[(&str, &str)] = &[
     ("PUT", "/connections/{id}/diagram-layouts/{schema}"),
     ("PUT", "/workspace/tabs"),
     ("PUT", "/workspace/settings"),
+    ("POST", "/dashboards"),
+    ("POST", "/dashboards/{id}/widgets"),
+    ("POST", "/dashboards/{id}/widgets/{widget_id}/run"),
 ];
 
 /// Reads refused to demo accounts: they show other visitors' details.
@@ -135,6 +193,19 @@ pub async fn ensure_examples(state: &AppState, user: Uuid) -> AppResult<()> {
     if saved > 0 {
         return Ok(());
     }
+    insert_examples(state, user, workspace_id, connection_id).await?;
+    insert_example_dashboard(state, user, workspace_id).await?;
+    tracing::info!(%user, "demo example queries restored");
+    Ok(())
+}
+
+async fn insert_examples(
+    state: &AppState,
+    user: Uuid,
+    workspace_id: Uuid,
+    connection_id: Option<Uuid>,
+) -> AppResult<()> {
+    let db = &state.db;
     for (name, description, sql, tags) in EXAMPLES {
         let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
         library::insert_saved(
@@ -153,7 +224,50 @@ pub async fn ensure_examples(state: &AppState, user: Uuid) -> AppResult<()> {
         )
         .await?;
     }
-    tracing::info!(%user, "demo example queries restored");
+    Ok(())
+}
+
+/// "Sales overview": charts of the example queries.
+async fn insert_example_dashboard(
+    state: &AppState,
+    user: Uuid,
+    workspace_id: Uuid,
+) -> AppResult<()> {
+    let db = &state.db;
+    let saved = repo::saved_by_name(db, workspace_id).await?;
+    let dashboard_id = dashboards::insert(
+        db,
+        workspace_id,
+        user,
+        "Sales overview",
+        Some("Charts of the example queries. They re-run, read-only, every time you open or refresh the dashboard."),
+        Some(300),
+    )
+    .await?;
+    for w in EXAMPLE_WIDGETS {
+        let Some((_, saved_query_id)) = saved.iter().find(|(name, _)| name == w.query) else {
+            continue;
+        };
+        let chart = ChartConfig {
+            kind: w.kind,
+            x: w.x.map(str::to_string),
+            y: w.y.iter().map(|s| s.to_string()).collect(),
+            stacked: false,
+            horizontal: false,
+        };
+        dashboards::insert_widget(
+            db,
+            &dashboards::NewWidget {
+                dashboard_id,
+                saved_query_id: *saved_query_id,
+                title: w.title,
+                chart: &chart,
+                width: w.width,
+                height: 2,
+            },
+        )
+        .await?;
+    }
     Ok(())
 }
 

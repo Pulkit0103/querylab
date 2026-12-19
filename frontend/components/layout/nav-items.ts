@@ -7,6 +7,7 @@ import {
   Gauge,
   GitCompareArrows,
   History,
+  Home,
   LayoutDashboard,
   Network,
   ScrollText,
@@ -24,7 +25,8 @@ export interface NavItem {
 }
 
 export const navItems: NavItem[] = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Overview", icon: Home },
+  { href: "/dashboards", label: "Dashboards", icon: LayoutDashboard },
   { href: "/editor", label: "SQL Editor", icon: SquareTerminal },
   { href: "/explorer", label: "Database Explorer", icon: Database },
   { href: "/tables", label: "Table Editor", icon: Table2 },

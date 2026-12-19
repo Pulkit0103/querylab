@@ -37,6 +37,10 @@ pub async fn purge(db: &PgPool, users: &[Uuid], max_age_hours: i32) -> Result<u6
             "DELETE FROM query_collections WHERE workspace_id IN ({DEMO_WORKSPACES}) \
              AND created_at < now() - make_interval(hours => $2)"
         ),
+        format!(
+            "DELETE FROM dashboards WHERE workspace_id IN ({DEMO_WORKSPACES}) \
+             AND created_at < now() - make_interval(hours => $2)"
+        ),
     ];
     for sql in &statements {
         removed += sqlx::query(sql)
@@ -48,6 +52,17 @@ pub async fn purge(db: &PgPool, users: &[Uuid], max_age_hours: i32) -> Result<u6
     }
     tx.commit().await?;
     Ok(removed)
+}
+
+/// Saved queries of a workspace by name (to build the example dashboard).
+pub async fn saved_by_name(
+    db: &PgPool,
+    workspace_id: Uuid,
+) -> Result<Vec<(String, Uuid)>, sqlx::Error> {
+    sqlx::query_as("SELECT name, id FROM saved_queries WHERE workspace_id = $1")
+        .bind(workspace_id)
+        .fetch_all(db)
+        .await
 }
 
 /// The demo account's personal workspace, the number of saved queries in it

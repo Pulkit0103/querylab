@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -253,21 +254,26 @@ export function TableEditor({ connection, schema, table, onPickTable }: TableEdi
             <Download /> Export
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuLabel>All matching rows</DropdownMenuLabel>
-            {EXPORT_FORMATS.map(({ format, label }) => (
-              <DropdownMenuItem key={format} onClick={() => runExport(format, false)}>
-                {label}
-              </DropdownMenuItem>
-            ))}
+            {/* Labels must sit inside a group (Base UI). */}
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>All matching rows</DropdownMenuLabel>
+              {EXPORT_FORMATS.map(({ format, label }) => (
+                <DropdownMenuItem key={format} onClick={() => runExport(format, false)}>
+                  {label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
             {selectedRows.length > 0 && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuLabel>{selectedRows.length} selected rows</DropdownMenuLabel>
-                {EXPORT_FORMATS.map(({ format, label }) => (
-                  <DropdownMenuItem key={format} onClick={() => runExport(format, true)}>
-                    {label}
-                  </DropdownMenuItem>
-                ))}
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>{selectedRows.length} selected rows</DropdownMenuLabel>
+                  {EXPORT_FORMATS.map(({ format, label }) => (
+                    <DropdownMenuItem key={format} onClick={() => runExport(format, true)}>
+                      {label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
               </>
             )}
             <DropdownMenuSeparator />

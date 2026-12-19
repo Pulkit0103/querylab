@@ -5,6 +5,7 @@ pub mod account;
 pub mod audit;
 pub mod auth;
 pub mod connections;
+pub mod dashboards;
 pub mod data;
 pub mod data_jobs;
 pub mod diagrams;

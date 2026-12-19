@@ -28,8 +28,8 @@ const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 
 pub fn build_router(state: AppState) -> Router {
     use handlers::{
-        account, audit, auth, connections, data, data_jobs, diagrams, library, migrations,
-        monitoring, performance, query, schema, workspace, workspaces,
+        account, audit, auth, connections, dashboards, data, data_jobs, diagrams, library,
+        migrations, monitoring, performance, query, schema, workspace, workspaces,
     };
 
     let api = Router::new()
@@ -289,6 +289,30 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/plans/{id}",
             get(performance::get_plan).delete(performance::delete_plan),
+        )
+        // Charts and dashboards
+        .route(
+            "/dashboards",
+            get(dashboards::list).post(dashboards::create),
+        )
+        .route(
+            "/dashboards/{id}",
+            get(dashboards::get)
+                .put(dashboards::update)
+                .delete(dashboards::delete),
+        )
+        .route("/dashboards/{id}/widgets", post(dashboards::add_widget))
+        .route(
+            "/dashboards/{id}/layout",
+            axum::routing::put(dashboards::reorder),
+        )
+        .route(
+            "/dashboards/{id}/widgets/{widget_id}",
+            axum::routing::put(dashboards::update_widget).delete(dashboards::delete_widget),
+        )
+        .route(
+            "/dashboards/{id}/widgets/{widget_id}/run",
+            post(dashboards::run_widget),
         )
         // Workspace
         .route(

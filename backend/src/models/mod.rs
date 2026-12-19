@@ -3,6 +3,7 @@
 pub mod audit;
 pub mod auth;
 pub mod connection;
+pub mod dashboards;
 pub mod data;
 pub mod data_jobs;
 pub mod diagram;

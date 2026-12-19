@@ -414,6 +414,25 @@ pub async fn execute(
     user: &AuthUser,
     req: &ExecuteRequest,
 ) -> AppResult<QueryResult> {
+    run(state, user, req, false).await
+}
+
+/// Like `execute`, but always inside a read-only transaction (dashboards
+/// re-run saved queries for viewers who may only read).
+pub async fn execute_read_only(
+    state: &AppState,
+    user: &AuthUser,
+    req: &ExecuteRequest,
+) -> AppResult<QueryResult> {
+    run(state, user, req, true).await
+}
+
+async fn run(
+    state: &AppState,
+    user: &AuthUser,
+    req: &ExecuteRequest,
+    force_read_only: bool,
+) -> AppResult<QueryResult> {
     let execution_id = req.execution_id.unwrap_or_else(Uuid::new_v4);
     let timeout = clamp_timeout(state, req.timeout_secs);
     let max_rows = req
@@ -422,8 +441,14 @@ pub async fn execute(
         .unwrap_or(state.config.query_default_max_rows)
         .min(state.config.query_max_rows);
 
-    let (mut conn, read_only, _guard) =
-        open_registered(state, user, req.connection_id, execution_id, false).await?;
+    let (mut conn, read_only, _guard) = open_registered(
+        state,
+        user,
+        req.connection_id,
+        execution_id,
+        force_read_only,
+    )
+    .await?;
     begin(&mut conn, read_only, timeout).await?;
     // A cancel that arrived while the backend was idle between setup
     // statements is ignored by PostgreSQL; honour it here instead.

@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -95,15 +96,18 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
           )}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-60">
-          <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">Workspaces</DropdownMenuLabel>
-          {workspaces.map((w) => (
-            <DropdownMenuItem key={w.id} onClick={() => setActive(w.id)}>
-              {w.personal ? <User /> : <Users />}
-              <span className="min-w-0 flex-1 truncate">{w.name}</span>
-              <span className="text-[10px] text-muted-foreground">{w.personal ? "personal" : w.role}</span>
-              {w.id === workspace.id && <Check className="text-brand" />}
-            </DropdownMenuItem>
-          ))}
+          {/* Labels must sit inside a group (Base UI). */}
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">Workspaces</DropdownMenuLabel>
+            {workspaces.map((w) => (
+              <DropdownMenuItem key={w.id} onClick={() => setActive(w.id)}>
+                {w.personal ? <User /> : <Users />}
+                <span className="min-w-0 flex-1 truncate">{w.name}</span>
+                <span className="text-[10px] text-muted-foreground">{w.personal ? "personal" : w.role}</span>
+                {w.id === workspace.id && <Check className="text-brand" />}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => setCreating(true)}>
             <Plus /> New team workspace
