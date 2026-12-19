@@ -84,6 +84,16 @@ impl FromRequestParts<AppState> for AuthUser {
             .ok_or(AppError::Unauthorized)?;
         // Attribute the request log line to the user (an opaque id only).
         tracing::Span::current().record("user_id", tracing::field::display(user.user_id));
+        // The shared demo account may only do what the demo policy allows.
+        if user.demo {
+            let route = parts
+                .extensions
+                .get::<axum::extract::MatchedPath>()
+                .map(|p| p.as_str());
+            if !crate::services::demo::allows(&parts.method, route) {
+                return Err(AppError::DemoAccount);
+            }
+        }
         parts.extensions.insert(user.clone());
         Ok(user)
     }

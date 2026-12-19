@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import { typeQuery } from "./helpers";
 
 /**
  * The path every user takes: create an account, add a database, run a
@@ -11,16 +13,6 @@ target.searchParams.set("sslmode", "disable");
 
 const password = "correct horse battery staple";
 const email = `e2e-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
-
-async function typeQuery(page: Page, sql: string) {
-  const editor = page.locator(".monaco-editor").first();
-  await expect(editor).toBeVisible();
-  await editor.click();
-  await page.keyboard.press("ControlOrMeta+A");
-  await page.keyboard.press("Delete");
-  await page.keyboard.type(sql);
-  await page.keyboard.press("Escape"); // close any suggestion widget
-}
 
 test("protected pages redirect to sign-in", async ({ page }) => {
   await page.goto("/editor");

@@ -6,6 +6,7 @@ pub mod account;
 pub mod audit;
 pub mod connections;
 pub mod data_jobs;
+pub mod demo;
 pub mod diagrams;
 pub mod library;
 pub mod migrations;

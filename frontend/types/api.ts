@@ -12,6 +12,8 @@ export interface User {
   display_name: string | null;
   created_at: string;
   two_factor_enabled: boolean;
+  /** The shared demo account: management actions are turned off. */
+  demo?: boolean;
 }
 
 export interface FieldError {

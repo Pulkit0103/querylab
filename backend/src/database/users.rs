@@ -3,7 +3,24 @@ use uuid::Uuid;
 
 use crate::models::user::UserRecord;
 
-const COLUMNS: &str = "id, email, password_hash, display_name, created_at, totp_enabled_at";
+const COLUMNS: &str =
+    "id, email, password_hash, display_name, created_at, totp_enabled_at, is_demo";
+
+/// The demo account visitors are signed in to, if an operator set one up.
+pub async fn find_demo(db: &PgPool) -> Result<Option<UserRecord>, sqlx::Error> {
+    sqlx::query_as(&format!(
+        "SELECT {COLUMNS} FROM users WHERE is_demo ORDER BY created_at LIMIT 1"
+    ))
+    .fetch_optional(db)
+    .await
+}
+
+/// Every demo account (maintenance resets all of them).
+pub async fn demo_ids(db: &PgPool) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT id FROM users WHERE is_demo")
+        .fetch_all(db)
+        .await
+}
 
 pub async fn insert(
     db: &PgPool,

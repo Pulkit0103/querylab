@@ -1,10 +1,10 @@
 # QueryLab Project Plan
 
 QueryLab is a browser-based PostgreSQL management and SQL development
-platform. This plan organizes further development into ten phases, grouped
-into three releases. Each phase is implemented separately, after its plan
-has been reviewed. Each phase gets its own feature branch and pull request,
-and CI must pass before merging.
+platform. This plan organizes development into phases grouped into
+releases: Releases 1–3 (Phases 1–10) built the product; Release 4
+(Phases 11–16) turns it into a SaaS. Each phase gets its own feature branch
+and pull request, and CI must pass before merging.
 
 **Scope rules**
 
@@ -41,6 +41,8 @@ and CI must pass before merging.
    - [Phase 8: Schema Diff & Migration Manager](#phase-8--schema-diff--migration-manager)
    - [Phase 9: Import, Export & Mock Data](#phase-9--import-export--mock-data)
    - [Phase 10: Security, Collaboration & Deployment](#phase-10--security-collaboration--deployment)
+   - [Release 4: SaaS (Phases 11–16)](#release-4--saas)
+   - [Phase 11: Demo Account, Landing Page & Onboarding](#phase-11--demo-account-landing-page--onboarding)
 5. [Target navigation](#target-navigation)
 6. [Cross-cutting testing strategy](#cross-cutting-testing-strategy)
 7. [Deployment considerations](#deployment-considerations)
@@ -1100,6 +1102,78 @@ ALTER TABLE users ADD COLUMN totp_secret_encrypted bytea, ADD COLUMN settings js
 - Multi-instance cancellation in an integration test.
 
 **Release 3 is complete when Phases 9–10 are accepted.**
+
+---
+
+## Release 4 — SaaS
+
+**Goal:** a product people can discover, try without signing up, pay for
+and rely on. Phases are delivered in order; each builds on the previous.
+
+| Phase | Theme | Status | Highlights |
+| --- | --- | --- | --- |
+| 11 | Demo account, landing page & onboarding | ✅ | Public landing page, one-click shared demo on its own database, daily reset, getting-started checklist |
+| 12 | Plans, usage limits & billing | ☐ | Free / Pro / Team plans per workspace, metered usage (connections, members, executions), Stripe Checkout, customer portal and webhooks, plan enforcement and a billing page |
+| 13 | Sharing & scheduled queries | ☐ | Expiring read-only share links for queries and result snapshots, scheduled queries with email, Slack and webhook delivery, threshold alerts |
+| 14 | Charts & dashboards | ☐ | Charts from query results, dashboards of saved queries with refresh schedules, shareable dashboards |
+| 15 | API & integrations | ☐ | Scoped API tokens, a documented REST API (OpenAPI), outgoing webhooks for workspace events |
+| 16 | Admin console & enterprise | ☐ | Platform admin (users, workspaces, usage, suspension), SSO with OIDC (Google, Microsoft), retention policies, audit export to storage |
+
+**Scope note:** the scope rules above exclude AI features. A natural-language
+SQL assistant (explain, fix and write queries) would be a separate phase and
+needs that rule changed first.
+
+---
+
+## Phase 11 — Demo Account, Landing Page & Onboarding
+
+**Goal:** anyone can see QueryLab working in seconds, and new accounts know
+what to do next.
+**Status:** ✅ delivered.
+
+**Demo account**
+- `users.is_demo` marks shared demo accounts. Anyone can sign in to one with
+  its known password, or with one click (`POST /api/auth/demo`, offered when
+  `GET /api/auth/options` reports `demo: true`).
+- **Allow-list, enforced in the `AuthUser` extractor** (`services/demo.rs`):
+  demo accounts may read and may only make the listed changes (run, explain
+  and cancel queries, browse and export data, save queries, folders, snippets
+  and plans, pin, save layouts and tabs). Everything else — password, 2FA,
+  sessions, connections, grants, workspaces, invitations, data changes,
+  imports, mock data, migrations, backend cancel/terminate — returns `403
+  demo_account`, including routes added later. Session lists and the audit
+  log are refused too, because they would show other visitors' details.
+- Queries always run read-only for demo accounts, on top of a read-only
+  connection and a database role with `SELECT` only and
+  `default_transaction_read_only`.
+- Demo sessions store no IP or user agent and last at most 12 hours.
+  Password reset is never issued for a demo account.
+- **Reset:** every ten minutes a job removes visitors' history, saved
+  queries, folders, snippets, plans and data jobs older than a day, and puts
+  six example queries back (also on the first demo sign-in).
+- **Provisioning:** `scripts/demo/setup.mjs` creates a separate demo database
+  with the sample company data and a read-only role with a random password,
+  registers the demo user through the API, adds and tests its connection,
+  then sets `is_demo`. It is idempotent (rotates the role password) and runs
+  in CI before the end-to-end tests.
+
+**Landing page and onboarding**
+- `/` is a public landing page with feature overview, security notes and the
+  demo button; signed-in visitors get "Open QueryLab".
+- The sign-in page offers the demo when available; a banner in the app
+  explains the demo and leads to sign-up.
+- The dashboard shows a getting-started checklist (add a database, run a
+  query, save it, invite a teammate) until done or dismissed.
+
+**Tests**
+- `tests/demo_api.rs`: one-click sign-in only when set up, session details,
+  the allow-list (refused and allowed actions), forced read-only execution,
+  no password reset, other users unaffected, reset and example restore with
+  every example running against the sample database.
+- Unit tests for the policy, the onboarding logic and the demo banner.
+- Playwright: the public landing page and the demo flow (open from the
+  landing page, run a query, examples present, management refused, leave to
+  sign up).
 
 ---
 

@@ -15,7 +15,7 @@ export const accountKeys = {
 
 /** Public: optional account features of this server. */
 export function useAuthOptions() {
-  return useQuery<{ password_reset: boolean }, ApiError>({
+  return useQuery<{ password_reset: boolean; demo?: boolean }, ApiError>({
     queryKey: accountKeys.options,
     queryFn: ({ signal }) => api.get("/api/auth/options", { signal }),
     staleTime: 10 * 60_000,

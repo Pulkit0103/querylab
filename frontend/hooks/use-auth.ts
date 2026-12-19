@@ -63,6 +63,18 @@ export function useRegister() {
   });
 }
 
+/** One click into the shared demo account (offered when the server has one). */
+export function useDemoLogin() {
+  const qc = useQueryClient();
+  return useMutation<User, ApiError, void>({
+    mutationFn: () => api.post<User>("/api/auth/demo"),
+    onSuccess: (user) => {
+      qc.clear();
+      qc.setQueryData(authKeys.me, user);
+    },
+  });
+}
+
 export function useLogout() {
   const qc = useQueryClient();
   const router = useRouter();

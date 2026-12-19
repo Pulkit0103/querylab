@@ -19,6 +19,7 @@ import {
   useSecurity,
   useSessions,
 } from "@/hooks/use-account";
+import { useMe } from "@/hooks/use-auth";
 import { ApiError } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/format";
 import { describeUserAgent } from "@/lib/user-agent";
@@ -311,14 +312,25 @@ function Sessions() {
 
 /** Password, two-factor authentication and sessions. */
 export function AccountSecurity() {
+  const { data: me } = useMe();
   return (
     <section id="security" className="scroll-mt-6 rounded-lg border bg-card">
       <div className="border-b px-4 py-3">
         <h3 className="text-sm font-medium">Account security</h3>
       </div>
-      <ChangePassword />
-      <TwoFactor />
-      <Sessions />
+      {me?.demo ? (
+        // The shared demo account's password, 2FA and sessions are fixed.
+        <p className="px-4 py-4 text-sm text-muted-foreground">
+          Password, two-factor authentication and sessions are managed for the shared demo account. Create your own
+          account to set them up.
+        </p>
+      ) : (
+        <>
+          <ChangePassword />
+          <TwoFactor />
+          <Sessions />
+        </>
+      )}
     </section>
   );
 }

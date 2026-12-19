@@ -38,6 +38,19 @@ Browser ──► Next.js (Vercel) ──rewrite /api/*──► Rust API (Railw
 - The frontend and backend are deployed independently. Vercel serves the
   Next.js app only; the Rust server runs on a container platform.
 
+## Live demo
+
+The landing page offers **Try the live demo**: one click signs visitors in to
+a shared, read-only demo account on a separate sample company database. The
+same account also works with its email and password on the sign-in page.
+
+- Demo accounts can explore, run read-only queries and save examples.
+  Account, connection and workspace management are turned off.
+- Visitors' history and saved items reset daily, and the example queries
+  come back.
+- Set one up (or refresh it) with `scripts/demo/setup.mjs`; see
+  [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#demo-account).
+
 ## Local development
 
 ### Prerequisites

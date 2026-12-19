@@ -171,6 +171,38 @@ the client address for rate limiting.
 - With `ERROR_WEBHOOK_URL` set, ERROR events are also pushed to that URL
   (at most 30 per minute), so alerts do not depend on log forwarding.
 
+## Demo account
+
+A shared demo account lets anyone try QueryLab from the landing page. It
+needs a database the API can reach from the internet (production blocks
+private networks), kept separate from QueryLab's metadata.
+
+1. Deploy a build that includes Phase 11 (it adds `users.is_demo`).
+2. Put the demo password in a file outside the repository.
+3. Run the setup script from the repository root, with an owner role of the
+   server that will host the demo database (on Neon, the project's owner
+   connection string) and the metadata database URL:
+
+   ```bash
+   export DEMO_ADMIN_DATABASE_URL='postgres://owner:…@host/neondb?sslmode=require'
+   export METADATA_DATABASE_URL='postgres://owner:…@host/neondb?sslmode=require'
+   node scripts/demo/setup.mjs --api https://<your-app> \
+     --email demo@querylab.dev --password-file ../demo_password.txt
+   ```
+
+The script creates the `querylab_demo` database with the sample data and a
+`querylab_demo_reader` role (random password, `SELECT` only, read-only
+transactions, 15 s statement timeout, 20 connections), registers the demo
+user, adds and tests its connection, and sets `is_demo`. Run it again to
+rotate the role's password; it never prints secrets.
+
+Notes:
+
+- The demo database shares the server's compute with whatever else runs
+  there; the role's limits keep visitors' queries small.
+- To retire the demo: `UPDATE users SET is_demo = false WHERE …` (or delete
+  the user), then drop the demo database and role.
+
 ## Production smoke test
 
 After every production deploy, check all of the following:

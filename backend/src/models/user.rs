@@ -10,6 +10,8 @@ pub struct UserRecord {
     pub display_name: Option<String>,
     pub created_at: DateTime<Utc>,
     pub totp_enabled_at: Option<DateTime<Utc>>,
+    /// Shared demo account (see `services::demo`).
+    pub is_demo: bool,
 }
 
 /// Public user representation (no password hash).
@@ -20,6 +22,9 @@ pub struct UserResponse {
     pub display_name: Option<String>,
     pub created_at: DateTime<Utc>,
     pub two_factor_enabled: bool,
+    /// The shared demo account: the UI explains its limits.
+    #[serde(default)]
+    pub demo: bool,
 }
 
 impl From<&UserRecord> for UserResponse {
@@ -30,6 +35,7 @@ impl From<&UserRecord> for UserResponse {
             display_name: u.display_name.clone(),
             created_at: u.created_at,
             two_factor_enabled: u.totp_enabled_at.is_some(),
+            demo: u.is_demo,
         }
     }
 }

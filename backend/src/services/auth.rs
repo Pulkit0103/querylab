@@ -48,7 +48,12 @@ pub struct AuthUser {
     pub session_id: Uuid,
     pub email: String,
     pub display_name: Option<String>,
+    /// The shared demo account: limited to what `services::demo` allows.
+    pub demo: bool,
 }
+
+/// Demo sessions are short: the account is shared and reset daily.
+const DEMO_SESSION_HOURS: i64 = 12;
 
 pub struct IssuedSession {
     pub token: Zeroizing<String>,
@@ -125,11 +130,25 @@ impl<'a> AuthService<'a> {
         &self,
         user_id: Uuid,
         user_agent: Option<&str>,
+        demo: bool,
     ) -> AppResult<IssuedSession> {
         let token = generate_token();
-        let expires_at = Utc::now() + self.ttl();
-        let ua = user_agent.map(|s| s.chars().take(255).collect::<String>());
-        let ip = audit::current().ip;
+        let (ttl, ua, ip) = if demo {
+            // Everyone shares the demo account and could list its sessions:
+            // store no client details for it.
+            (
+                self.ttl().min(ChronoDuration::hours(DEMO_SESSION_HOURS)),
+                None,
+                None,
+            )
+        } else {
+            (
+                self.ttl(),
+                user_agent.map(|s| s.chars().take(255).collect::<String>()),
+                audit::current().ip,
+            )
+        };
+        let expires_at = Utc::now() + ttl;
         sessions::insert(
             &self.state.db,
             Uuid::new_v4(),
@@ -186,7 +205,22 @@ impl<'a> AuthService<'a> {
             AuditEvent::new(Some(user.id), "auth.registered"),
         )
         .await;
-        let session = self.issue_session(user.id, user_agent).await?;
+        let session = self.issue_session(user.id, user_agent, false).await?;
+        Ok((UserResponse::from(&user), session))
+    }
+
+    /// One-click sign-in to the demo account, when one is set up.
+    pub async fn login_demo(&self) -> AppResult<(UserResponse, IssuedSession)> {
+        let db = &self.state.db;
+        let user = users::find_demo(db)
+            .await?
+            .ok_or(AppError::NotFound("demo account"))?;
+        // A demo set up moments ago gets its examples on the first visit.
+        if let Err(err) = crate::services::demo::ensure_examples(self.state, user.id).await {
+            tracing::warn!(error = %err, "could not add the demo examples");
+        }
+        let session = self.issue_session(user.id, None, true).await?;
+        audit::record(db, AuditEvent::new(Some(user.id), "auth.demo_login")).await;
         Ok((UserResponse::from(&user), session))
     }
 
@@ -231,7 +265,9 @@ impl<'a> AuthService<'a> {
             .await?;
             return Ok(LoginOutcome::TwoFactor { challenge });
         }
-        let session = self.issue_session(user.id, user_agent).await?;
+        let session = self
+            .issue_session(user.id, user_agent, user.is_demo)
+            .await?;
         tracing::info!(user_id = %user.id, "user logged in");
         audit::record(db, AuditEvent::new(Some(user.id), "auth.login")).await;
         Ok(LoginOutcome::Session(UserResponse::from(&user), session))
@@ -262,7 +298,9 @@ impl<'a> AuthService<'a> {
         let user = users::find_by_id(db, user_id)
             .await?
             .ok_or(AppError::Unauthorized)?;
-        let session = self.issue_session(user.id, user_agent).await?;
+        let session = self
+            .issue_session(user.id, user_agent, user.is_demo)
+            .await?;
         audit::record(
             db,
             AuditEvent::new(Some(user.id), "auth.login").detail(json!({ "two_factor": true })),
@@ -303,6 +341,7 @@ impl<'a> AuthService<'a> {
             session_id: session.session_id,
             email: session.email,
             display_name: session.display_name,
+            demo: session.is_demo,
         }))
     }
 }

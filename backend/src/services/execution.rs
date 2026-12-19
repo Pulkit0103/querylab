@@ -347,9 +347,9 @@ async fn open_registered(
     let access = service
         .require(user.user_id, connection_id, Access::Read)
         .await?;
-    // Members without write access always run read-only, whatever the
-    // connection's own setting.
-    let force_read_only = force_read_only || access.access < Access::Write;
+    // Members without write access, and the shared demo account, always run
+    // read-only, whatever the connection's own setting.
+    let force_read_only = force_read_only || user.demo || access.access < Access::Write;
     let record = access.record;
     let guard = state
         .executions

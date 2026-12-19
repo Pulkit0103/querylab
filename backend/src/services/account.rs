@@ -323,6 +323,11 @@ impl<'a> AccountService<'a> {
             let _ = verify_password(Zeroizing::new(String::new()), dummy_hash().to_string()).await;
             return Ok(());
         };
+        if user.is_demo {
+            // The shared demo account's password is fixed; answer as usual.
+            tracing::info!(user_id = %user.id, "password reset refused for the demo account");
+            return Ok(());
+        }
         if account::recent_resets(db, user.id).await? >= RESETS_PER_HOUR {
             tracing::info!(user_id = %user.id, "password reset rate limited");
             return Ok(());
