@@ -13,6 +13,7 @@ import {
   Pencil,
   Pin,
   Search,
+  Share2,
   SquareArrowOutUpRight,
   Tag,
   Trash2,
@@ -24,6 +25,7 @@ import { PageContainer } from "@/components/common/page-container";
 import { FolderSelect } from "@/components/library/folder-select";
 import { PinButton } from "@/components/library/pin-button";
 import { TagEditor } from "@/components/library/tag-editor";
+import { ShareDialog } from "@/components/shares/share-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -37,6 +39,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { useMe } from "@/hooks/use-auth";
 import {
   useCollections,
   useCreateCollection,
@@ -117,6 +120,8 @@ function QueryCard({
   const openSaved = useEditorStore((s) => s.openSavedQuery);
   const setActiveConnection = useWorkspaceStore((s) => s.setActiveConnection);
   const del = useDeleteSavedQuery();
+  const { data: me } = useMe();
+  const [sharing, setSharing] = useState(false);
 
   const open = () => {
     if (query.connection_id) setActiveConnection(query.connection_id);
@@ -154,6 +159,11 @@ function QueryCard({
             <Button size="icon-sm" variant="ghost" aria-label={`Edit ${query.name}`} onClick={onEdit}>
               <Pencil className="size-3.5" />
             </Button>
+            {!me?.demo && query.connection_id && (
+              <Button size="icon-sm" variant="ghost" aria-label={`Share ${query.name}`} onClick={() => setSharing(true)}>
+                <Share2 className="size-3.5" />
+              </Button>
+            )}
             <Button
               size="icon-sm"
               variant="ghost"
@@ -191,6 +201,7 @@ function QueryCard({
         )}
         <span>Updated {formatRelativeTime(query.updated_at)}</span>
       </div>
+      <ShareDialog open={sharing} onOpenChange={setSharing} kind="query" targetId={query.id} defaultTitle={query.name} />
     </li>
   );
 }

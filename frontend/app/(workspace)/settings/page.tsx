@@ -7,6 +7,7 @@ import { AccountSecurity } from "@/components/account/account-security";
 import { PageContainer, Section } from "@/components/common/page-container";
 import { ConnectionList } from "@/components/connections/connection-list";
 import { RetentionSetting } from "@/components/library/retention-setting";
+import { ShareLinksSection } from "@/components/shares/share-links-section";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -42,6 +43,7 @@ export default function SettingsPage() {
           </div>
           <ConnectionList />
         </section>
+        <ShareLinksSection />
         <AccountSecurity />
         <Section title="Appearance">
           <div className="flex items-center justify-between gap-4">

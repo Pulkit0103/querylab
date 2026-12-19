@@ -29,7 +29,7 @@ const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 pub fn build_router(state: AppState) -> Router {
     use handlers::{
         account, audit, auth, connections, dashboards, data, data_jobs, diagrams, library,
-        migrations, monitoring, performance, query, schema, workspace, workspaces,
+        migrations, monitoring, performance, query, schema, shares, workspace, workspaces,
     };
 
     let api = Router::new()
@@ -314,6 +314,11 @@ pub fn build_router(state: AppState) -> Router {
             "/dashboards/{id}/widgets/{widget_id}/run",
             post(dashboards::run_widget),
         )
+        // Share links (the public read needs no account)
+        .route("/shares", get(shares::list).post(shares::create))
+        .route("/shares/{id}/revoke", post(shares::revoke))
+        .route("/shares/{id}/refresh", post(shares::refresh))
+        .route("/public/shares/{token}", get(shares::open))
         // Workspace
         .route(
             "/workspace/tabs",

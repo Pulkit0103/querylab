@@ -16,6 +16,7 @@ pub mod monitoring;
 pub mod performance;
 pub mod query;
 pub mod schema;
+pub mod shares;
 pub mod version;
 pub mod workspace;
 pub mod workspaces;
