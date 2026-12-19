@@ -60,6 +60,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     // Resets shared demo accounts hourly (a no-op when there are none).
     querylab_api::services::demo::spawn_maintenance(state.clone());
+    // Runs scheduled queries (instances share the work through the database).
+    querylab_api::services::schedules::spawn_scheduler(state.clone());
     let app = build_router(state);
 
     let listener = TcpListener::bind(addr).await?;

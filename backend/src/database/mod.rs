@@ -12,6 +12,7 @@ pub mod diagrams;
 pub mod library;
 pub mod migrations;
 pub mod performance;
+pub mod schedules;
 pub mod sessions;
 pub mod shares;
 pub mod users;

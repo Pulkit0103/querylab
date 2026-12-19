@@ -2,6 +2,7 @@ import {
   Activity,
   ArrowDownUp,
   Bookmark,
+  CalendarClock,
   Database,
   FolderGit2,
   Gauge,
@@ -27,6 +28,7 @@ export interface NavItem {
 export const navItems: NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: Home },
   { href: "/dashboards", label: "Dashboards", icon: LayoutDashboard },
+  { href: "/schedules", label: "Schedules", icon: CalendarClock },
   { href: "/editor", label: "SQL Editor", icon: SquareTerminal },
   { href: "/explorer", label: "Database Explorer", icon: Database },
   { href: "/tables", label: "Table Editor", icon: Table2 },

@@ -15,6 +15,7 @@ pub mod migrations;
 pub mod monitoring;
 pub mod performance;
 pub mod query;
+pub mod schedules;
 pub mod schema;
 pub mod shares;
 pub mod version;

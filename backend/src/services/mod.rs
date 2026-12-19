@@ -26,6 +26,7 @@ pub mod mock_data;
 pub mod mock_gen;
 pub mod monitoring;
 pub mod performance;
+pub mod schedules;
 pub mod schema;
 pub mod schema_diff;
 pub mod shared_state;
