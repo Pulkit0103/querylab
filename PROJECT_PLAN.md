@@ -1116,7 +1116,7 @@ and rely on. Phases are delivered in order; each builds on the previous.
 | --- | --- | --- | --- |
 | 11 | Demo account, landing page & onboarding | ✅ | Public landing page, one-click shared demo on its own database, daily reset, getting-started checklist |
 | 12 | Charts & dashboards | ✅ | Chart any result (bar, line, area, pie, number, table), workspace dashboards of saved queries that re-run read-only, auto-refresh, an example dashboard in the demo |
-| 13 | Sharing & scheduled queries | ◐ | 13a ✅ expiring read-only snapshot links for query results and dashboards; 13b scheduled queries with Slack and webhook delivery and alerts |
+| 13 | Sharing & scheduled queries | ✅ | Expiring read-only snapshot links for query results and dashboards (13a); scheduled queries with Slack and webhook delivery and alert conditions (13b) |
 | 14 | Plans, usage limits & billing | ☐ | Free / Pro / Team plans per workspace, metered usage (connections, members, executions), Stripe Checkout, customer portal and webhooks, plan enforcement and a billing page. Needs Stripe keys. |
 | 15 | API & integrations | ☐ | Scoped API tokens, a documented REST API (OpenAPI), outgoing webhooks for workspace events |
 | 16 | Admin console & enterprise | ☐ | Platform admin (users, workspaces, usage, suspension), SSO with OIDC (Google, Microsoft), retention policies, audit export to storage |
@@ -1246,7 +1246,7 @@ Table Editor export, the workspace switcher) crashed the page when opened
 ## Phase 13 — Sharing & Scheduled Queries
 
 **Goal:** get results to people who do not use QueryLab, safely.
-**Status:** ◐ in two parts: 13a share links (✅ delivered), 13b scheduled
+**Status:** ✅ delivered in two parts: 13a share links, 13b scheduled
 queries.
 
 **13a — Share links**
@@ -1279,6 +1279,52 @@ queries.
   its error text; viewer, editor, admin and outsider rules.
 - Playwright: share from Saved queries, open the link in a fresh browser
   without an account, revoke it in Settings and see the link stop working.
+
+**13b — Scheduled queries**
+- **Timetable:** hourly (at a minute), daily or weekly (at a UTC time), up to
+  50 schedules per workspace. Each runs a saved query of the workspace,
+  **read-only and as the member who created it**, with that member's current
+  access; it goes away with the member or the query.
+- **Conditions:** always send, or alert only when the query returns rows,
+  returns none, or its first value is above or below a threshold.
+- **Delivery:** Slack incoming webhooks (a message with the first rows as a
+  table) or any webhook (JSON with the schedule, columns and up to 100 rows).
+  - **Destination URLs often embed a secret:** they are encrypted at rest like
+    connection credentials and never returned; members see only the host.
+  - **SSRF protection:** HTTPS only, no credentials in the URL, no internal
+    host names; before each delivery the host is resolved, private and
+    reserved addresses are refused, and the request is pinned to the checked
+    address with redirects off (so DNS changes or redirects cannot reach
+    internal services). Local development and CI allow private targets via
+    `ALLOW_PRIVATE_NETWORKS`.
+- **Running:** every API instance polls every 30 seconds and claims due
+  schedules with `FOR UPDATE SKIP LOCKED`, moving them to their next time in
+  the same transaction, so each run happens once across instances. Runs are
+  recorded (delivered, skipped, failed; the last 100 per schedule) and
+  audited as query executions; ten failures in a row turn a schedule off
+  until someone turns it back on. "Send now" runs one immediately.
+- **Who:** editors and above create; the creator or a workspace admin edits,
+  sends, turns off or deletes; every member sees schedules and their history.
+  The demo account cannot schedule.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET, POST | `/api/schedules?workspace_id=` | List or create |
+| GET, PUT, DELETE | `/api/schedules/{id}` | Detail, change (the URL is kept unless a new one is given), delete |
+| GET | `/api/schedules/{id}/runs` | The last 50 runs |
+| POST | `/api/schedules/{id}/run` | Run and deliver now |
+
+**Tests (13b)**
+- Unit: next-run times across hours, days, weeks and year ends; conditions;
+  Slack and webhook payloads; request validation; web-destination checks.
+- `tests/schedules_api.rs`: delivery to a local receiver (webhook and Slack),
+  the URL encrypted at rest and never returned, skipped alerts, threshold
+  validation, failures and auto-disable after ten, re-enabling, history,
+  cascading deletes; two racing claims run a due schedule once; viewer,
+  editor, admin and outsider rules; private, metadata, internal, plain-http
+  and credential-bearing destinations refused.
+- Playwright: create a schedule in the UI, send it now to a webhook served by
+  the test, and see the delivery and its history.
 
 ---
 

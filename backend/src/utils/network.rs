@@ -154,6 +154,96 @@ pub async fn check_destination(host: &str, port: u16, allow_private: bool) -> Re
     Ok(())
 }
 
+/// Offline checks for an outgoing HTTP destination (webhooks): http(s)
+/// only, HTTPS unless private networks are allowed, no credentials in the
+/// URL, and no internal host names or private address literals.
+pub fn precheck_web_url(raw: &str, allow_private: bool) -> Result<reqwest::Url, AppError> {
+    let invalid = |m: &str| AppError::validation("destination_url", m);
+    let url = reqwest::Url::parse(raw.trim()).map_err(|_| invalid("is not a valid URL"))?;
+    match url.scheme() {
+        "https" => {}
+        "http" if allow_private => {}
+        "http" => return Err(invalid("must use https")),
+        _ => return Err(invalid("must be an http(s) URL")),
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(invalid("must not contain a user name or password"));
+    }
+    let host = url.host_str().ok_or_else(|| invalid("needs a host"))?;
+    if !allow_private {
+        if let Some(ip) = parse_ip_literal(host) {
+            if is_forbidden_ip(ip) {
+                return Err(invalid(
+                    "private, loopback and link-local addresses are not allowed",
+                ));
+            }
+        } else if is_internal_hostname(host) {
+            return Err(invalid("internal host names are not allowed"));
+        }
+    }
+    Ok(url)
+}
+
+/// Resolves a web destination and returns an address to pin the request to,
+/// refusing hosts that resolve to non-public addresses. Pinning closes the
+/// gap between this check and the HTTP client's own DNS lookup.
+pub async fn resolve_web_destination(
+    url: &reqwest::Url,
+    allow_private: bool,
+) -> Result<std::net::SocketAddr, AppError> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| AppError::validation("destination_url", "needs a host"))?;
+    let port = url.port_or_known_default().unwrap_or(443);
+    let addrs: Vec<std::net::SocketAddr> = match parse_ip_literal(host) {
+        Some(ip) => vec![std::net::SocketAddr::new(ip, port)],
+        None => tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            tokio::net::lookup_host((host, port)),
+        )
+        .await
+        .map_err(|_| AppError::TargetUnavailable(format!("DNS lookup for {host} timed out")))?
+        .map_err(|_| AppError::TargetUnavailable(format!("could not resolve host {host}")))?
+        .collect(),
+    };
+    if !allow_private && addrs.iter().any(|a| is_forbidden_ip(a.ip())) {
+        tracing::warn!(%host, "blocked delivery to non-public address");
+        return Err(AppError::Forbidden(
+            "the destination resolves to a private or reserved address, which is not allowed"
+                .into(),
+        ));
+    }
+    addrs
+        .into_iter()
+        .next()
+        .ok_or_else(|| AppError::TargetUnavailable(format!("could not resolve host {host}")))
+}
+
+#[cfg(test)]
+mod web_tests {
+    use super::*;
+
+    #[test]
+    fn web_destinations() {
+        assert!(precheck_web_url("https://hooks.slack.com/services/T/B/X", false).is_ok());
+        for bad in [
+            "http://hooks.example.com/x",
+            "ftp://example.com/x",
+            "https://user:pw@example.com/x",
+            "https://127.0.0.1/x",
+            "https://[::1]/x",
+            "https://169.254.169.254/latest",
+            "https://metadata.google.internal/x",
+            "https://localhost:8443/x",
+            "not a url",
+        ] {
+            assert!(precheck_web_url(bad, false).is_err(), "{bad}");
+        }
+        // Local development and tests may deliver to private addresses.
+        assert!(precheck_web_url("http://127.0.0.1:9000/hook", true).is_ok());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
