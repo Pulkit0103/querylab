@@ -2,6 +2,7 @@
 //! map results to HTTP responses. No business logic lives here.
 
 pub mod account;
+pub mod api_tokens;
 pub mod audit;
 pub mod auth;
 pub mod connections;
@@ -13,6 +14,7 @@ pub mod health;
 pub mod library;
 pub mod migrations;
 pub mod monitoring;
+pub mod openapi;
 pub mod performance;
 pub mod query;
 pub mod schedules;

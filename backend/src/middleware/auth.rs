@@ -8,7 +8,11 @@ use chrono::{DateTime, Utc};
 
 use crate::{
     errors::AppError,
-    services::auth::{AuthService, AuthUser},
+    models::api_tokens::{token_allows, TOKEN_PREFIX},
+    services::{
+        api_tokens::ApiTokenService,
+        auth::{AuthService, AuthUser},
+    },
     state::AppState,
 };
 
@@ -78,21 +82,33 @@ impl FromRequestParts<AppState> for AuthUser {
         }
         let token = extract_token(&parts.headers, state.config.cookie_secure)
             .ok_or(AppError::Unauthorized)?;
-        let user = AuthService::new(state)
-            .authenticate(&token)
-            .await?
-            .ok_or(AppError::Unauthorized)?;
+        let user = if token.starts_with(TOKEN_PREFIX) {
+            ApiTokenService::new(state)
+                .authenticate(&token)
+                .await?
+                .map(|(user, _)| user)
+        } else {
+            AuthService::new(state).authenticate(&token).await?
+        }
+        .ok_or(AppError::Unauthorized)?;
         // Attribute the request log line to the user (an opaque id only).
         tracing::Span::current().record("user_id", tracing::field::display(user.user_id));
-        // The shared demo account may only do what the demo policy allows.
-        if user.demo {
-            let route = parts
-                .extensions
-                .get::<axum::extract::MatchedPath>()
-                .map(|p| p.as_str());
-            if !crate::services::demo::allows(&parts.method, route) {
-                return Err(AppError::DemoAccount);
+        let route = parts
+            .extensions
+            .get::<axum::extract::MatchedPath>()
+            .map(|p| p.as_str().to_string());
+        // API tokens only reach what their scope allows.
+        if let Some(scope) = user.token_scope {
+            if !token_allows(scope, &parts.method, route.as_deref()) {
+                return Err(AppError::Forbidden(format!(
+                    "This API token ({} scope) cannot do this. Use a token with a wider scope, or sign in.",
+                    scope.as_str()
+                )));
             }
+        }
+        // The shared demo account may only do what the demo policy allows.
+        if user.demo && !crate::services::demo::allows(&parts.method, route.as_deref()) {
+            return Err(AppError::DemoAccount);
         }
         parts.extensions.insert(user.clone());
         Ok(user)

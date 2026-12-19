@@ -28,8 +28,8 @@ const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 
 pub fn build_router(state: AppState) -> Router {
     use handlers::{
-        account, audit, auth, connections, dashboards, data, data_jobs, diagrams, library,
-        migrations, monitoring, performance, query, schedules, schema, shares, workspace,
+        account, api_tokens, audit, auth, connections, dashboards, data, data_jobs, diagrams,
+        library, migrations, monitoring, performance, query, schedules, schema, shares, workspace,
         workspaces,
     };
 
@@ -63,6 +63,16 @@ pub fn build_router(state: AppState) -> Router {
             get(account::check_reset).post(account::request_reset),
         )
         .route("/auth/password-reset/confirm", post(account::confirm_reset))
+        // API tokens (managed in a session; no token may call these)
+        .route(
+            "/api-tokens",
+            get(api_tokens::list).post(api_tokens::create),
+        )
+        .route(
+            "/api-tokens/{id}",
+            axum::routing::delete(api_tokens::revoke),
+        )
+        .route("/openapi.json", get(handlers::openapi::openapi))
         // Audit log
         .route("/audit-events", get(audit::list))
         .route("/audit-events/export", get(audit::export))

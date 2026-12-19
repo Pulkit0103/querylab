@@ -1,5 +1,6 @@
 //! Domain models, database records and API DTOs.
 
+pub mod api_tokens;
 pub mod audit;
 pub mod auth;
 pub mod connection;

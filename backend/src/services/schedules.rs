@@ -338,6 +338,7 @@ async fn execute_and_deliver(state: &AppState, schedule: &Schedule) -> AppResult
         email: owner.email.clone(),
         display_name: owner.display_name.clone(),
         demo: owner.is_demo,
+        token_scope: None,
     };
     let req = ExecuteRequest {
         connection_id,
