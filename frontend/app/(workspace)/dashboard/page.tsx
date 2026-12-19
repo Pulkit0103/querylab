@@ -6,6 +6,7 @@ import { ArrowRight, Bookmark, Database, History, SquareTerminal } from "lucide-
 
 import { PageContainer } from "@/components/common/page-container";
 import { ConnectionList } from "@/components/connections/connection-list";
+import { GettingStarted } from "@/components/dashboard/getting-started";
 import { PinnedPanel } from "@/components/dashboard/pinned-panel";
 import { ActivityChart, LatencyChart } from "@/components/dashboard/stats-charts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -70,6 +71,7 @@ export default function DashboardPage() {
         </Select>
       }
     >
+      <GettingStarted />
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {stats.isPending || !t ? (
           Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-20" />)

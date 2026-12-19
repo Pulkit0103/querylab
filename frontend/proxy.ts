@@ -8,6 +8,8 @@ import { SESSION_COOKIES } from "@/lib/auth";
  * is rejected there and the client redirects to login on 401.
  */
 export function proxy(request: NextRequest) {
+  // The landing page is public.
+  if (request.nextUrl.pathname === "/") return NextResponse.next();
   const hasSession = SESSION_COOKIES.some((name) => request.cookies.has(name));
   if (hasSession) return NextResponse.next();
 

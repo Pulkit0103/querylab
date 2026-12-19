@@ -134,7 +134,25 @@ pub async fn me(State(state): State<AppState>, user: AuthUser) -> AppResult<Json
     Ok(Json(UserResponse::from(&record)))
 }
 
+/// One click into the shared demo account (404 when none is set up).
+pub async fn demo(State(state): State<AppState>, ClientIp(ip): ClientIp) -> AppResult<Response> {
+    state.auth_limiter.check(&format!("demo:{ip}")).await?;
+    let (user, session) = AuthService::new(&state).login_demo().await?;
+    Ok(with_session(
+        StatusCode::OK,
+        user,
+        &session,
+        state.config.cookie_secure,
+    ))
+}
+
 /// Public: which optional account features this server offers.
-pub async fn options(State(state): State<AppState>) -> Json<serde_json::Value> {
-    Json(json!({ "password_reset": state.mailer.is_enabled() }))
+pub async fn options(State(state): State<AppState>) -> AppResult<Json<serde_json::Value>> {
+    let demo = crate::database::users::find_demo(&state.db)
+        .await?
+        .is_some();
+    Ok(Json(json!({
+        "password_reset": state.mailer.is_enabled(),
+        "demo": demo,
+    })))
 }

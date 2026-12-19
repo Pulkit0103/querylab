@@ -12,6 +12,7 @@ pub mod connections;
 pub mod data_jobs;
 pub mod data_studio;
 pub mod ddl;
+pub mod demo;
 pub mod diagrams;
 pub mod execution;
 pub mod export;

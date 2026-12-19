@@ -12,6 +12,7 @@ pub struct SessionWithUser {
     pub created_at: DateTime<Utc>,
     pub last_seen_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
+    pub is_demo: bool,
 }
 
 pub async fn insert(
@@ -43,7 +44,7 @@ pub async fn find_active(
     token_hash: &[u8],
 ) -> Result<Option<SessionWithUser>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT s.id AS session_id, s.user_id, u.email, u.display_name, s.created_at, s.last_seen_at, s.expires_at \
+        "SELECT s.id AS session_id, s.user_id, u.email, u.display_name, s.created_at, s.last_seen_at, s.expires_at, u.is_demo \
          FROM sessions s JOIN users u ON u.id = s.user_id \
          WHERE s.token_hash = $1 AND s.expires_at > now()",
     )

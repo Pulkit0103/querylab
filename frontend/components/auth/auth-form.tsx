@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, ShieldCheck } from "lucide-react";
 
+import { DemoButton } from "@/components/demo/demo-button";
 import { Logo } from "@/components/layout/logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -214,6 +215,12 @@ export function AuthForm({ mode, next }: { mode: "login" | "register"; next: str
           {isLogin ? "Create an account" : "Sign in"}
         </Link>
       </p>
+      {options.data?.demo && (
+        <div className="mt-6 border-t pt-6">
+          <p className="mb-2 text-xs text-muted-foreground">Just looking? Explore a sample database without an account.</p>
+          <DemoButton variant="outline" className="w-full" size="lg" />
+        </div>
+      )}
     </div>
   );
 }
