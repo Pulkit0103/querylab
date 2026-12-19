@@ -43,6 +43,7 @@ and pull request, and CI must pass before merging.
    - [Phase 10: Security, Collaboration & Deployment](#phase-10--security-collaboration--deployment)
    - [Release 4: SaaS (Phases 11–16)](#release-4--saas)
    - [Phase 11: Demo Account, Landing Page & Onboarding](#phase-11--demo-account-landing-page--onboarding)
+   - [Phase 12: Charts & Dashboards](#phase-12--charts--dashboards)
 5. [Target navigation](#target-navigation)
 6. [Cross-cutting testing strategy](#cross-cutting-testing-strategy)
 7. [Deployment considerations](#deployment-considerations)
@@ -1113,9 +1114,9 @@ and rely on. Phases are delivered in order; each builds on the previous.
 | Phase | Theme | Status | Highlights |
 | --- | --- | --- | --- |
 | 11 | Demo account, landing page & onboarding | ✅ | Public landing page, one-click shared demo on its own database, daily reset, getting-started checklist |
-| 12 | Plans, usage limits & billing | ☐ | Free / Pro / Team plans per workspace, metered usage (connections, members, executions), Stripe Checkout, customer portal and webhooks, plan enforcement and a billing page |
-| 13 | Sharing & scheduled queries | ☐ | Expiring read-only share links for queries and result snapshots, scheduled queries with email, Slack and webhook delivery, threshold alerts |
-| 14 | Charts & dashboards | ☐ | Charts from query results, dashboards of saved queries with refresh schedules, shareable dashboards |
+| 12 | Charts & dashboards | ✅ | Chart any result (bar, line, area, pie, number, table), workspace dashboards of saved queries that re-run read-only, auto-refresh, an example dashboard in the demo |
+| 13 | Sharing & scheduled queries | ☐ | Expiring read-only share links for queries, result snapshots and dashboards, scheduled queries with email, Slack and webhook delivery, threshold alerts |
+| 14 | Plans, usage limits & billing | ☐ | Free / Pro / Team plans per workspace, metered usage (connections, members, executions), Stripe Checkout, customer portal and webhooks, plan enforcement and a billing page. Needs Stripe keys. |
 | 15 | API & integrations | ☐ | Scoped API tokens, a documented REST API (OpenAPI), outgoing webhooks for workspace events |
 | 16 | Admin console & enterprise | ☐ | Platform admin (users, workspaces, usage, suspension), SSO with OIDC (Google, Microsoft), retention policies, audit export to storage |
 
@@ -1174,6 +1175,70 @@ what to do next.
 - Playwright: the public landing page and the demo flow (open from the
   landing page, run a query, examples present, management refused, leave to
   sign up).
+
+---
+
+## Phase 12 — Charts & Dashboards
+
+**Goal:** turn query results into charts and keep the ones that matter on
+shared dashboards.
+**Status:** ✅ delivered.
+
+**Charts**
+- A **Chart** tab next to Results in the editor. It suggests a chart from
+  the result (time column → line, category → bar, one value → number,
+  otherwise a table) and lets the user switch between bar (stacked,
+  horizontal), line, area, pie (donut, small slices folded into "Other"),
+  number and table, pick the category column and up to eight value columns.
+- Colors are a fixed categorical order of eight hues (`--chart-1…8`), with
+  separate light and dark steps validated for color-vision deficiency and
+  normal-vision separation. Some light slots are below 3:1 contrast on white,
+  so every chart with several series has a legend and every widget offers
+  "Show data" (its table).
+
+**Dashboards**
+- `dashboards` and `dashboard_widgets` belong to a workspace. A widget charts
+  a saved query of the same workspace; deleting the query removes its
+  widgets. At most 100 dashboards per workspace and 24 widgets per dashboard.
+- **Running:** `POST /api/dashboards/{id}/widgets/{widget_id}/run` executes the
+  saved query as the viewer, always read-only, on the query's connection
+  (the viewer needs access to it), with up to 5,000 rows. Runs are audited
+  but kept out of the query history. The browser queues widget runs two at
+  a time and retries rate-limited ones, so large dashboards stay within the
+  per-user concurrency limit.
+- **Permissions:** any member views and refreshes; editors and above create,
+  edit, resize, reorder and delete. Non-members get 404.
+- **Viewing:** a grid of widgets 1–4 columns wide and 1–4 rows high,
+  refresh, and auto-refresh (off, 1, 5, 15 or 60 minutes; the dashboard sets
+  the default and each viewer can change it).
+- **Demo:** visitors can create dashboards and add charts; the demo comes with
+  a "Sales overview" dashboard of the example queries, reset with them.
+
+**API**
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET, POST | `/api/dashboards?workspace_id=` | List or create |
+| GET, PUT, DELETE | `/api/dashboards/{id}` | Detail (with widgets and `can_edit`), settings, delete |
+| POST | `/api/dashboards/{id}/widgets` | Add a chart of a saved query |
+| PUT, DELETE | `/api/dashboards/{id}/widgets/{widget_id}` | Title, chart, size; remove |
+| PUT | `/api/dashboards/{id}/layout` | Widget order |
+| POST | `/api/dashboards/{id}/widgets/{widget_id}/run` | Run the widget's query (read-only) |
+
+**Also fixed:** menus with a section label outside a group (Export all,
+Table Editor export, the workspace switcher) crashed the page when opened
+(Base UI error #31). They are grouped now, and a test checks every menu.
+
+**Tests**
+- `tests/dashboards_api.rs`: CRUD, chart validation, foreign queries refused,
+  running and history, reorder, cascading deletes; read-only runs even on
+  read-write connections (`25006`); viewer and outsider permissions; the demo
+  dashboard, every widget running with every configured column present.
+- Unit tests for chart inference, validation, data shaping, pie folding, the
+  run queue and rate-limit retries; component tests for the chart view; the
+  menu-label check.
+- Playwright: the demo dashboard renders every chart, "Show data", opening a
+  widget's query in the editor, charting it and adding it to a new dashboard.
 
 ---
 

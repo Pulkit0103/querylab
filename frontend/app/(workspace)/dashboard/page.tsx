@@ -54,7 +54,7 @@ export default function DashboardPage() {
 
   return (
     <PageContainer
-      title="Dashboard"
+      title="Overview"
       description="Your SQL workspace at a glance."
       actions={
         <Select items={RANGES} value={days} onValueChange={(v) => typeof v === "number" && setDays(v)}>

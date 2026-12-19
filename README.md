@@ -44,7 +44,8 @@ The landing page offers **Try the live demo**: one click signs visitors in to
 a shared, read-only demo account on a separate sample company database. The
 same account also works with its email and password on the sign-in page.
 
-- Demo accounts can explore, run read-only queries and save examples.
+- Demo accounts can explore, run read-only queries, save examples and build
+  charts and dashboards (a "Sales overview" dashboard is included).
   Account, connection and workspace management are turned off.
 - Visitors' history and saved items reset daily, and the example queries
   come back.

@@ -5,7 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import type { ExplainResult, QueryResult } from "@/types/query";
 
-export type ResultsView = "results" | "messages" | "plan";
+export type ResultsView = "results" | "chart" | "messages" | "plan";
 
 export interface ExecError {
   code: string;

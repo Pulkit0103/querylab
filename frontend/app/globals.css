@@ -88,6 +88,15 @@
   /* Chart series (validated: CVD-safe, >=3:1 on card surfaces) */
   --viz-1: #2a78d6;
   --viz-2: #eb6834;
+  /* Categorical chart series, fixed order (validated: CVD and normal-vision separation on white; light slots 2-5 sit below 3:1, so charts keep legends and a data view). */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --chart-6: #008a17;
+  --chart-7: #6a4ce2;
+  --chart-8: #ec4647;
   --sidebar: oklch(0.97 0.003 250);
   --sidebar-foreground: oklch(0.25 0.01 260);
   --sidebar-primary: oklch(0.62 0.13 170);
@@ -130,6 +139,15 @@
   --chart-5: oklch(0.7 0.12 300);
   --viz-1: #3987e5;
   --viz-2: #d95926;
+  /* Dark steps of the same hues (validated against the dark card surface). */
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-6: #0aac23;
+  --chart-7: #9887ef;
+  --chart-8: #eb6263;
   --sidebar: oklch(0.155 0.004 260);
   --sidebar-foreground: oklch(0.88 0.004 260);
   --sidebar-primary: oklch(0.76 0.13 170);

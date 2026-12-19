@@ -9,6 +9,7 @@ pub mod audit_log;
 pub mod auth;
 pub mod authz;
 pub mod connections;
+pub mod dashboards;
 pub mod data_jobs;
 pub mod data_studio;
 pub mod ddl;

@@ -1,14 +1,16 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { AlertTriangle, Download, GitBranch, Loader2, Table2, XCircle } from "lucide-react";
+import { AlertTriangle, BarChart3, Download, GitBranch, Loader2, Table2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 
+import { ChartTab } from "@/components/charts/chart-tab";
 import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
@@ -94,17 +96,20 @@ function ExportAll({ source }: { source: PlanSource }) {
         <Download className="size-3" /> Export all
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
-        <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
-          Runs the statement again (read-only) and streams every row
-        </DropdownMenuLabel>
-        {EXPORT_FORMATS.map(({ format, label }) => (
-          <DropdownMenuItem key={format} onClick={() => run(format)}>
-            {label}
-            <span className="ml-auto text-[10px] text-muted-foreground">
-              up to {formatNumber(EXPORT_ROW_LIMIT[format])}
-            </span>
-          </DropdownMenuItem>
-        ))}
+        {/* Labels must sit inside a group (Base UI). */}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
+            Runs the statement again (read-only) and streams every row
+          </DropdownMenuLabel>
+          {EXPORT_FORMATS.map(({ format, label }) => (
+            <DropdownMenuItem key={format} onClick={() => run(format)}>
+              {label}
+              <span className="ml-auto text-[10px] text-muted-foreground">
+                up to {formatNumber(EXPORT_ROW_LIMIT[format])}
+              </span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -146,6 +151,11 @@ export function ResultsPanel({ tabId }: { tabId: string }) {
               <Table2 className="size-3.5" /> Results
             </TabLabel>
           </TabsTrigger>
+          <TabsTrigger value="chart" className="h-9 flex-none px-3 text-xs group-data-horizontal/tabs:after:bottom-0 after:bg-brand">
+            <TabLabel>
+              <BarChart3 className="size-3.5" /> Chart
+            </TabLabel>
+          </TabsTrigger>
           <TabsTrigger value="messages" className="h-9 flex-none px-3 text-xs group-data-horizontal/tabs:after:bottom-0 after:bg-brand">
             <TabLabel
               badge={
@@ -179,6 +189,9 @@ export function ResultsPanel({ tabId }: { tabId: string }) {
       </div>
       <TabsContent value="results" className="min-h-0 flex-1">
         <ResultsBody runtime={rt} />
+      </TabsContent>
+      <TabsContent value="chart" className="min-h-0 flex-1">
+        <ChartTab tabId={tabId} result={success} />
       </TabsContent>
       <TabsContent value="messages" className="min-h-0 flex-1">
         <MessagesView messages={rt.messages} />
