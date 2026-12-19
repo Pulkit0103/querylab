@@ -4,13 +4,15 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, LayoutDashboard, RefreshCw, Settings2, Trash2 } from "lucide-react";
+import { ArrowLeft, LayoutDashboard, RefreshCw, Settings2, Share2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { EmptyState } from "@/components/common/empty-state";
 import { PageContainer } from "@/components/common/page-container";
 import { DashboardSettingsDialog, REFRESH_OPTIONS } from "@/components/dashboards/dashboard-settings-dialog";
 import { WidgetCard } from "@/components/dashboards/widget-card";
+import { ShareDialog } from "@/components/shares/share-dialog";
+import { useMe } from "@/hooks/use-auth";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -43,6 +45,8 @@ export default function DashboardPage() {
   const reorder = useReorderWidgets(id);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const { data: me } = useMe();
   // Each viewer may choose their own refresh; the dashboard's is the default.
   const [refresh, setRefresh] = useState<number | null>(null);
 
@@ -117,6 +121,11 @@ export default function DashboardPage() {
           </Button>
           {d.can_edit && (
             <>
+              {!me?.demo && (
+                <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setSharing(true)}>
+                  <Share2 className="size-3.5" /> Share
+                </Button>
+              )}
               <Button size="icon-sm" variant="ghost" aria-label="Dashboard settings" onClick={() => setEditing(true)}>
                 <Settings2 className="size-4" />
               </Button>
@@ -166,6 +175,8 @@ export default function DashboardPage() {
         error={update.error}
         onSubmit={(input) => update.mutate(input, { onSuccess: () => setEditing(false) })}
       />
+
+      <ShareDialog open={sharing} onOpenChange={setSharing} kind="dashboard" targetId={id} defaultTitle={d.name} />
 
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         <AlertDialogContent>

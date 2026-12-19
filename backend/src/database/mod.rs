@@ -13,6 +13,7 @@ pub mod library;
 pub mod migrations;
 pub mod performance;
 pub mod sessions;
+pub mod shares;
 pub mod users;
 pub mod workspace;
 pub mod workspaces;

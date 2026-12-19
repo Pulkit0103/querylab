@@ -14,6 +14,7 @@ pub mod performance;
 pub mod query;
 pub mod schema;
 pub mod schema_diff;
+pub mod shares;
 pub mod user;
 pub mod workspace;
 pub mod workspaces;

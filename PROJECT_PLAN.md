@@ -44,6 +44,7 @@ and pull request, and CI must pass before merging.
    - [Release 4: SaaS (Phases 11–16)](#release-4--saas)
    - [Phase 11: Demo Account, Landing Page & Onboarding](#phase-11--demo-account-landing-page--onboarding)
    - [Phase 12: Charts & Dashboards](#phase-12--charts--dashboards)
+   - [Phase 13: Sharing & Scheduled Queries](#phase-13--sharing--scheduled-queries)
 5. [Target navigation](#target-navigation)
 6. [Cross-cutting testing strategy](#cross-cutting-testing-strategy)
 7. [Deployment considerations](#deployment-considerations)
@@ -1115,7 +1116,7 @@ and rely on. Phases are delivered in order; each builds on the previous.
 | --- | --- | --- | --- |
 | 11 | Demo account, landing page & onboarding | ✅ | Public landing page, one-click shared demo on its own database, daily reset, getting-started checklist |
 | 12 | Charts & dashboards | ✅ | Chart any result (bar, line, area, pie, number, table), workspace dashboards of saved queries that re-run read-only, auto-refresh, an example dashboard in the demo |
-| 13 | Sharing & scheduled queries | ☐ | Expiring read-only share links for queries, result snapshots and dashboards, scheduled queries with email, Slack and webhook delivery, threshold alerts |
+| 13 | Sharing & scheduled queries | ◐ | 13a ✅ expiring read-only snapshot links for query results and dashboards; 13b scheduled queries with Slack and webhook delivery and alerts |
 | 14 | Plans, usage limits & billing | ☐ | Free / Pro / Team plans per workspace, metered usage (connections, members, executions), Stripe Checkout, customer portal and webhooks, plan enforcement and a billing page. Needs Stripe keys. |
 | 15 | API & integrations | ☐ | Scoped API tokens, a documented REST API (OpenAPI), outgoing webhooks for workspace events |
 | 16 | Admin console & enterprise | ☐ | Platform admin (users, workspaces, usage, suspension), SSO with OIDC (Google, Microsoft), retention policies, audit export to storage |
@@ -1239,6 +1240,45 @@ Table Editor export, the workspace switcher) crashed the page when opened
   menu-label check.
 - Playwright: the demo dashboard renders every chart, "Show data", opening a
   widget's query in the editor, charting it and adding it to a new dashboard.
+
+---
+
+## Phase 13 — Sharing & Scheduled Queries
+
+**Goal:** get results to people who do not use QueryLab, safely.
+**Status:** ◐ in two parts: 13a share links (✅ delivered), 13b scheduled
+queries.
+
+**13a — Share links**
+- **Snapshots, not live queries.** A link publishes the result of a saved
+  query, or of every widget of a dashboard, captured read-only as the sharer
+  when the link is created or refreshed (up to 1,000 rows per result, 5 MB
+  in all). People with the link never make anything run on the database, so
+  a public link cannot be used to load or probe it.
+- **Options:** title, expiry (1, 7, 30 or 90 days, or never), and whether to
+  include the SQL. Database errors of failed widgets are not published (they
+  can name tables or roles); the chart says it could not be loaded.
+- **Tokens** are random, shown once at creation and stored as SHA-256
+  hashes. The public read (`GET /api/public/shares/{token}`) needs no
+  account, is rate-limited per IP, counts views, answers 404 once a link is
+  revoked or expired, and sends `Cache-Control: no-store` and
+  `X-Robots-Tag: noindex`.
+- **Who:** editors and above share; the creator or a workspace admin refreshes
+  or revokes; every member sees the workspace's links (Settings → Share
+  links). Deleting the query or dashboard removes its links. At most 200
+  active links per workspace. Every create, refresh and revoke is audited;
+  the demo account cannot share.
+- **Pages:** "Share" on saved queries and dashboards; the public page
+  `/share/{token}` shows a query result in the results grid (sortable and
+  filterable) or the dashboard's charts.
+
+**Tests (13a)**
+- `tests/shares_api.rs`: snapshot contents with and without SQL, the token
+  never stored, view counts, refresh, revoke, expiry, unknown tokens,
+  cascading deletes; dashboard snapshots including a failing widget without
+  its error text; viewer, editor, admin and outsider rules.
+- Playwright: share from Saved queries, open the link in a fresh browser
+  without an account, revoke it in Settings and see the link stop working.
 
 ---
 
