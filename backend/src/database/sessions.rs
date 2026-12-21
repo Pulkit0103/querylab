@@ -46,7 +46,7 @@ pub async fn find_active(
     sqlx::query_as(
         "SELECT s.id AS session_id, s.user_id, u.email, u.display_name, s.created_at, s.last_seen_at, s.expires_at, u.is_demo \
          FROM sessions s JOIN users u ON u.id = s.user_id \
-         WHERE s.token_hash = $1 AND s.expires_at > now()",
+         WHERE s.token_hash = $1 AND s.expires_at > now() AND u.suspended_at IS NULL",
     )
     .bind(token_hash)
     .fetch_optional(db)

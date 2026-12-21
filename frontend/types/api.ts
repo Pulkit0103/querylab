@@ -14,6 +14,8 @@ export interface User {
   two_factor_enabled: boolean;
   /** The shared demo account: management actions are turned off. */
   demo?: boolean;
+  /** Runs the service: sees the admin console. */
+  platform_admin?: boolean;
 }
 
 export interface FieldError {

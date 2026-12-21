@@ -73,6 +73,15 @@ pub fn build_router(state: AppState) -> Router {
             axum::routing::delete(api_tokens::revoke),
         )
         .route("/openapi.json", get(handlers::openapi::openapi))
+        // Admin console (platform admins; 404 for everyone else)
+        .route("/admin/overview", get(handlers::admin::overview))
+        .route("/admin/users", get(handlers::admin::users))
+        .route("/admin/users/{id}/suspend", post(handlers::admin::suspend))
+        .route(
+            "/admin/users/{id}/reinstate",
+            post(handlers::admin::reinstate),
+        )
+        .route("/admin/workspaces", get(handlers::admin::workspaces))
         // Audit log
         .route("/audit-events", get(audit::list))
         .route("/audit-events/export", get(audit::export))

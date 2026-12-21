@@ -6,6 +6,7 @@ import { PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { WorkspaceSwitcher } from "@/components/workspaces/workspace-switcher";
+import { useMe } from "@/hooks/use-auth";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -17,9 +18,11 @@ import { UserMenu } from "./user-menu";
 
 function NavLinks({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const { data: me } = useMe();
+  const items = navItems.filter((item) => !item.adminOnly || me?.platform_admin);
   return (
     <nav className="flex flex-col gap-0.5 px-2" aria-label="Main">
-      {navItems.map((item) => {
+      {items.map((item) => {
         const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
         const link = (
           <Link

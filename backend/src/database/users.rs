@@ -3,13 +3,13 @@ use uuid::Uuid;
 
 use crate::models::user::UserRecord;
 
-const COLUMNS: &str =
-    "id, email, password_hash, display_name, created_at, totp_enabled_at, is_demo";
+const COLUMNS: &str = "id, email, password_hash, display_name, created_at, totp_enabled_at, \
+     is_demo, is_platform_admin, suspended_at";
 
 /// The demo account visitors are signed in to, if an operator set one up.
 pub async fn find_demo(db: &PgPool) -> Result<Option<UserRecord>, sqlx::Error> {
     sqlx::query_as(&format!(
-        "SELECT {COLUMNS} FROM users WHERE is_demo ORDER BY created_at LIMIT 1"
+        "SELECT {COLUMNS} FROM users WHERE is_demo AND suspended_at IS NULL ORDER BY created_at LIMIT 1"
     ))
     .fetch_optional(db)
     .await

@@ -217,6 +217,17 @@ jobs:
           node scripts/demo/setup.mjs --api http://127.0.0.1:8080 \
             --password-file "$RUNNER_TEMP/demo-password" --ssl-mode disable --host 127.0.0.1
 
+      - name: Set up an admin account
+        run: |
+          password="$(openssl rand -hex 16)"
+          curl -sf -o /dev/null http://127.0.0.1:8080/api/auth/register \
+            -H 'content-type: application/json' -H 'x-querylab-csrf: 1' \
+            -d "{\"email\":\"admin@e2e.test\",\"password\":\"$password\"}"
+          psql -v ON_ERROR_STOP=1 -d querylab \
+            -c "UPDATE users SET is_platform_admin = true WHERE email = 'admin@e2e.test'"
+          echo "E2E_ADMIN_EMAIL=admin@e2e.test" >> "$GITHUB_ENV"
+          echo "E2E_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+
       - name: Build frontend
         working-directory: frontend
         env:

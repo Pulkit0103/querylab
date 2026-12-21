@@ -324,6 +324,11 @@ async fn execute_and_deliver(state: &AppState, schedule: &Schedule) -> AppResult
     let owner = users::find_by_id(db, schedule.created_by)
         .await?
         .ok_or(AppError::NotFound("schedule owner"))?;
+    if owner.suspended_at.is_some() {
+        return Err(AppError::Forbidden(
+            "the schedule's owner is suspended".into(),
+        ));
+    }
     let query = library_repo::get_saved(db, schedule.workspace_id, schedule.saved_query_id)
         .await?
         .ok_or(AppError::NotFound("saved query"))?;

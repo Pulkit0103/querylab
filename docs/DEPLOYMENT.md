@@ -203,6 +203,19 @@ Notes:
 - To retire the demo: `UPDATE users SET is_demo = false WHERE …` (or delete
   the user), then drop the demo database and role.
 
+## Admin console
+
+Platform admins see `/admin`: usage numbers, accounts (with suspend and
+reinstate) and workspaces. Grant the role to an existing account in the
+metadata database:
+
+```sql
+UPDATE users SET is_platform_admin = true WHERE lower(email) = lower('you@example.com');
+```
+
+Remove it the same way with `false`. Admins cannot suspend themselves or
+other admins from the console; to suspend an admin, remove the role first.
+
 ## Production smoke test
 
 After every production deploy, check all of the following:
