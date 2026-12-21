@@ -64,3 +64,14 @@ services:
       # e.g. rediss://default:<token>@<host>.upstash.io:6379. Optional.
       - key: REDIS_URL
         sync: false
+      # AI SQL assistant (docs/DEPLOYMENT.md, "AI assistant"). Off until a
+      # provider key is set and this is true.
+      - key: ASSISTANT_ENABLED
+        value: "false"
+      - key: ASSISTANT_PROVIDER
+        value: gemini
+      # free: the demo account only in production; paid: every workspace.
+      - key: ASSISTANT_TIER
+        value: free
+      - key: GEMINI_API_KEY
+        sync: false

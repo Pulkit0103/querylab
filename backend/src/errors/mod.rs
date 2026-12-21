@@ -64,6 +64,12 @@ pub enum AppError {
     },
     #[error("query was cancelled")]
     QueryCancelled { execution_time_ms: u64 },
+    /// The AI assistant's model provider failed or is busy.
+    #[error("{0}")]
+    AssistantUnavailable(String),
+    /// A usage allowance (such as the assistant's monthly tokens) is used up.
+    #[error("{0}")]
+    QuotaExceeded(String),
     #[error("internal server error")]
     Internal(String),
 }
@@ -95,6 +101,8 @@ impl AppError {
             AppError::TargetUnavailable(_) => StatusCode::BAD_GATEWAY,
             AppError::QueryTimeout { .. } => StatusCode::REQUEST_TIMEOUT,
             AppError::QueryCancelled { .. } => StatusCode::CONFLICT,
+            AppError::AssistantUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+            AppError::QuotaExceeded(_) => StatusCode::TOO_MANY_REQUESTS,
             AppError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -115,6 +123,8 @@ impl AppError {
             AppError::TargetUnavailable(_) => "connection_error",
             AppError::QueryTimeout { .. } => "query_timeout",
             AppError::QueryCancelled { .. } => "query_cancelled",
+            AppError::AssistantUnavailable(_) => "assistant_unavailable",
+            AppError::QuotaExceeded(_) => "quota_exceeded",
             AppError::Internal(_) => "internal_error",
         }
     }
@@ -207,6 +217,16 @@ mod tests {
             StatusCode::UNPROCESSABLE_ENTITY
         );
         assert_eq!(AppError::Sql(SqlErrorInfo::default()).code(), "sql_error");
+        let busy = AppError::AssistantUnavailable("busy".into());
+        assert_eq!(
+            (busy.status(), busy.code()),
+            (StatusCode::SERVICE_UNAVAILABLE, "assistant_unavailable")
+        );
+        let quota = AppError::QuotaExceeded("used up".into());
+        assert_eq!(
+            (quota.status(), quota.code()),
+            (StatusCode::TOO_MANY_REQUESTS, "quota_exceeded")
+        );
     }
 
     #[test]

@@ -14,9 +14,16 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 
+// The container image (Dockerfile) ships the traced server only; Vercel and
+// `next start` use the default output. The build runs in this directory, which
+// is the tracing root, so server.js sits at the top of the standalone output.
+const standalone = process.env.NEXT_OUTPUT === "standalone";
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  ...(standalone ? { output: "standalone" as const, outputFileTracingRoot: process.cwd() } : {}),
   turbopack: {
+    ...(standalone ? { root: process.cwd() } : {}),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],

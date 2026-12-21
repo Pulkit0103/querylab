@@ -1,0 +1,50 @@
+{{- include "querylab.validate" . -}}
+{{- $a := .Values.assistant -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "querylab.fullname" . }}-api
+  labels:
+    {{- include "querylab.labels" . | nindent 4 }}
+data:
+  APP_ENV: {{ .Values.api.environment | quote }}
+  HOST: "0.0.0.0"
+  PORT: {{ .Values.api.service.port | quote }}
+  LOG_FORMAT: {{ .Values.api.logFormat | quote }}
+  RUST_LOG: {{ .Values.api.rustLog | quote }}
+  RUN_MIGRATIONS: {{ .Values.api.runMigrations | quote }}
+  COOKIE_SECURE: {{ .Values.api.cookieSecure | quote }}
+  TRUSTED_PROXY_HOPS: {{ .Values.api.trustedProxyHops | quote }}
+  ALLOW_PRIVATE_NETWORKS: {{ .Values.api.allowPrivateNetworks | quote }}
+  {{- with .Values.api.appBaseUrl }}
+  APP_BASE_URL: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.api.corsOrigins }}
+  CORS_ORIGINS: {{ . | quote }}
+  {{- end }}
+  # AI assistant (keys come from Secrets, see the Deployment).
+  ASSISTANT_ENABLED: {{ $a.enabled | quote }}
+  ASSISTANT_PROVIDER: {{ $a.provider | quote }}
+  ASSISTANT_TIER: {{ $a.tier | quote }}
+  ASSISTANT_ALLOW_FREE_TIER_FOR_CUSTOMERS: {{ $a.allowFreeTierForCustomers | quote }}
+  {{- with $a.model }}
+  ASSISTANT_MODEL: {{ . | quote }}
+  {{- end }}
+  {{- range $action, $model := $a.modelPerAction }}
+  ASSISTANT_MODEL_{{ upper $action }}: {{ $model | quote }}
+  {{- end }}
+  {{- range $action, $effort := $a.effort }}
+  ASSISTANT_EFFORT_{{ upper $action }}: {{ $effort | quote }}
+  {{- end }}
+  ASSISTANT_SAMPLE_VALUES_ALLOWED: {{ $a.sampleValuesAllowed | quote }}
+  ASSISTANT_RATE_LIMIT_PER_MINUTE: {{ $a.limits.perUserPerMinute | int | quote }}
+  ASSISTANT_MONTHLY_TOKENS: {{ $a.limits.monthlyTokensPerWorkspace | int64 | quote }}
+  ASSISTANT_DEMO_DAILY_REQUESTS: {{ $a.limits.demoDailyRequests | int | quote }}
+  ASSISTANT_TIMEOUT_SECS: {{ $a.timeoutSeconds | int | quote }}
+  ASSISTANT_MAX_OUTPUT_TOKENS: {{ $a.maxOutputTokens | int | quote }}
+  GEMINI_BASE_URL: {{ $a.gemini.baseUrl | quote }}
+  GEMINI_API_VERSION: {{ $a.gemini.apiVersion | quote }}
+  {{- with $a.anthropic.baseUrl }}
+  ANTHROPIC_BASE_URL: {{ . | quote }}
+  {{- end }}
+  ANTHROPIC_FALLBACKS: {{ $a.anthropic.fallbacks | quote }}

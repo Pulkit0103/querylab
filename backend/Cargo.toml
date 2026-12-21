@@ -2,7 +2,7 @@
 name = "querylab-api"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.94.1"
 description = "QueryLab API - browser-based SQL playground backend"
 license = "MIT"
 publish = false
@@ -52,8 +52,11 @@ sha1 = "0.10"
 reqwest = { version = "0.13.3", default-features = false, features = ["json", "native-tls"] }
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 redis = { version = "0.32.7", default-features = false, features = ["tokio-comp", "connection-manager", "script", "tokio-native-tls-comp"] }
+# The Anthropic API (AI assistant). Same TLS stack as reqwest above.
+anthropic = { version = "0.3.0", default-features = false, features = ["native-tls"] }
 
 [dev-dependencies]
+anthropic = { version = "0.3.0", default-features = false, features = ["native-tls", "test-util"] }
 http-body-util = "0.1"
 
 # Optimise dependencies in dev builds: crypto (SCRAM, Argon2, AES-GCM) is

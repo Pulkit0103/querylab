@@ -320,8 +320,8 @@ impl<'a> DataStudioService<'a> {
             if counted <= COUNT_CAP {
                 (Some(counted), true)
             } else {
-                let unfiltered = q.filter.map_or(true, group_is_empty)
-                    && q.search.map_or(true, |s| s.trim().is_empty());
+                let unfiltered = q.filter.is_none_or(group_is_empty)
+                    && q.search.is_none_or(|s| s.trim().is_empty());
                 let estimate = if unfiltered {
                     sqlx::query_scalar::<_, i64>(
                         "SELECT GREATEST(reltuples, 0)::bigint FROM pg_class WHERE oid = $1::bigint::oid",

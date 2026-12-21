@@ -1,0 +1,14 @@
+QueryLab {{ .Chart.AppVersion }} is installed as {{ include "querylab.fullname" . }}.
+
+{{- if .Values.ingress.enabled }}
+
+Open https://{{ .Values.ingress.host }} (the web app on /, the API on /api).
+{{- else }}
+
+No Ingress is enabled. To try it locally:
+  kubectl port-forward svc/{{ include "querylab.fullname" . }}-web {{ .Values.web.service.port }}
+The web image must have been built with BACKEND_URL pointing at
+http://{{ include "querylab.fullname" . }}-api:{{ .Values.api.service.port }}.
+{{- end }}
+
+AI assistant: {{ if .Values.assistant.enabled }}on ({{ .Values.assistant.provider }}, {{ .Values.assistant.tier }} tier). Workspace admins turn it on under Team Workspace.{{ else }}off.{{ end }}

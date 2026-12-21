@@ -264,7 +264,7 @@ trait KindFilter {
 
 impl KindFilter for Option<JobKind> {
     fn is_none_or_eq(&self, kind: JobKind) -> bool {
-        self.map_or(true, |k| k == kind)
+        self.is_none_or(|k| k == kind)
     }
 }
 

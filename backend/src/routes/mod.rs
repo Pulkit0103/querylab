@@ -349,6 +349,15 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/schedules/{id}/runs", get(schedules::runs))
         .route("/schedules/{id}/run", post(schedules::run_now))
+        // AI SQL assistant
+        .route("/assistant/explain", post(handlers::assistant::explain))
+        .route("/assistant/fix", post(handlers::assistant::fix))
+        .route("/assistant/usage", get(handlers::assistant::usage))
+        .route(
+            "/workspaces/{id}/assistant",
+            get(handlers::assistant::workspace_settings)
+                .put(handlers::assistant::update_workspace_settings),
+        )
         // Workspace
         .route(
             "/workspace/tabs",

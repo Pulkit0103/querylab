@@ -751,6 +751,7 @@ and lists past jobs.
 | `METRICS_TOKEN`            | —                        | Enables `GET /metrics` for this bearer token (16+ characters) |
 | `ERROR_WEBHOOK_URL`        | —                        | ERROR events are posted here as JSON |
 | `AUDIT_RETENTION_DAYS`     | `365`                    | Audit events older than this are purged (`0` keeps them) |
+| `ASSISTANT_ENABLED`        | `false`                  | AI SQL assistant; needs `GEMINI_API_KEY` or `ANTHROPIC_API_KEY`. All `ASSISTANT_*` settings: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#ai-assistant) |
 
 ## API
 
@@ -834,6 +835,10 @@ and lists past jobs.
 | POST   | `/api/query/execute`      | Execute one SQL statement                |
 | POST   | `/api/query/explain`      | EXPLAIN / EXPLAIN ANALYZE (JSON plan)    |
 | POST   | `/api/query/{execution_id}/cancel` | Cancel a running execution      |
+| POST   | `/api/assistant/explain`  | Explain a statement (AI assistant)       |
+| POST   | `/api/assistant/fix`      | Suggest a fix for a failed statement (`{connection_id, sql, error}`) |
+| GET    | `/api/assistant/usage?workspace_id=` | Assistant tokens and requests this month |
+| GET/PUT | `/api/workspaces/{id}/assistant` | Workspace assistant settings (PUT: admins) |
 | GET    | `/api/history?limit=&before=&status=&kind=&connection_id=&q=&min_ms=&max_ms=&from=&to=&pinned=` | Execution history (keyset paginated, combinable filters) |
 | PUT    | `/api/history/{id}/pin`   | Pin or unpin an entry (`{pinned}`)       |
 | GET    | `/api/history/{id}`       | One history entry                        |

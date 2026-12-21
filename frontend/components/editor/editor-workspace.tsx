@@ -3,15 +3,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { AssistantDialog } from "@/components/assistant/assistant-dialog";
 import { NoConnection } from "@/components/explorer/no-connection";
 import { SchemaTree } from "@/components/explorer/schema-tree";
 import { ResultsPanel } from "@/components/results/results-panel";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { useAskAssistant, useWorkspaceAssistant, type AssistantRequest } from "@/hooks/use-assistant";
 import { useActiveConnection } from "@/hooks/use-connections";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useQueryRunner } from "@/hooks/use-query-runner";
 import { useUpdateSavedQuery } from "@/hooks/use-library";
 import { useCatalog } from "@/hooks/use-schema";
+import { failedStatement } from "@/lib/assistant";
 import { formatSql } from "@/lib/format";
 import { previewSql } from "@/lib/sql-ident";
 import { statementAt, trimStatement } from "@/lib/sql-statements";
@@ -206,6 +209,75 @@ export function EditorWorkspace() {
     [handle, activeTab.id, activeTab.sql, updateSql],
   );
 
+  // AI assistant: shown only where the member can use it.
+  const assistant = useWorkspaceAssistant(connection?.workspace_id);
+  const aiAvailable = assistant.data?.available === true;
+  const ask = useAskAssistant();
+  const { mutate: askAi } = ask;
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiRequest, setAiRequest] = useState<{ request: AssistantRequest; statement?: { offset: number; sql: string } } | null>(
+    null,
+  );
+  const startAi = useCallback(
+    (request: AssistantRequest, statement?: { offset: number; sql: string }) => {
+      setAiRequest({ request, statement });
+      setAiOpen(true);
+      askAi(request);
+    },
+    [askAi],
+  );
+  const aiExplain = useCallback(() => {
+    const { sql } = currentTarget();
+    if (!sql.trim() || !connection) return;
+    startAi({ action: "explain", connection_id: connection.id, sql });
+  }, [currentTarget, connection, startAi]);
+  const failed = failedStatement(runtime?.exec.status === "error" ? runtime.exec.error : null);
+  const aiFix = useCallback(() => {
+    if (!failed) return;
+    startAi(
+      { action: "fix", connection_id: failed.connectionId, sql: failed.sql, error: failed.failure },
+      { offset: failed.offset, sql: failed.sql },
+    );
+  }, [failed, startAi]);
+
+  /** Puts the suggested fix where the failed statement is (or at the cursor if it moved). */
+  const replaceStatement = useCallback(
+    (text: string) => {
+      const editor = handle?.editor;
+      const model = editor?.getModel();
+      const statement = aiRequest?.statement;
+      setAiOpen(false);
+      if (!editor || !model || !statement) {
+        insertText(text);
+        return;
+      }
+      const value = model.getValue();
+      let start = statement.offset;
+      if (value.slice(start, start + statement.sql.length) !== statement.sql) {
+        start = value.indexOf(statement.sql);
+      }
+      if (start < 0) {
+        insertText(text);
+        toast.info("The statement has changed since it ran, so the fix was inserted at the cursor.");
+        return;
+      }
+      const from = model.getPositionAt(start);
+      const to = model.getPositionAt(start + statement.sql.length);
+      editor.pushUndoStop();
+      editor.executeEdits("assistant", [
+        {
+          range: { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column },
+          text,
+          forceMoveMarkers: true,
+        },
+      ]);
+      editor.pushUndoStop();
+      editor.focus();
+      toast.success("Statement replaced. Review it, then run it.");
+    },
+    [handle, aiRequest, insertText],
+  );
+
   const editorArea = (
     <ResizablePanelGroup orientation="vertical">
       <ResizablePanel defaultSize="58%" minSize="20%">
@@ -221,6 +293,7 @@ export function EditorWorkspace() {
             onSave={save}
             onCopy={copy}
             onClear={clear}
+            onAiExplain={aiAvailable && connection ? aiExplain : undefined}
             explainExtra={
               <>
                 <ExplainMenu
@@ -247,8 +320,22 @@ export function EditorWorkspace() {
       </ResizablePanel>
       <ResizableHandle />
       <ResizablePanel defaultSize="42%" minSize="12%" collapsible collapsedSize="0%">
-        <ResultsPanel tabId={activeTab.id} />
+        <ResultsPanel tabId={activeTab.id} onFixWithAi={aiAvailable && failed ? aiFix : undefined} />
       </ResizablePanel>
+      <AssistantDialog
+        open={aiOpen}
+        onOpenChange={setAiOpen}
+        action={aiRequest?.request.action ?? "explain"}
+        pending={ask.isPending}
+        error={ask.error}
+        reply={ask.data}
+        onRetry={() => aiRequest && askAi(aiRequest.request)}
+        onReplace={aiRequest?.statement ? replaceStatement : undefined}
+        onInsert={(sql) => {
+          setAiOpen(false);
+          insertText(sql);
+        }}
+      />
       <SaveQueryDialog
         open={saveOpen}
         onOpenChange={setSaveOpen}

@@ -54,7 +54,7 @@ impl Validate for WorkspaceSession {
                         && tab
                             .saved_sql
                             .as_ref()
-                            .map_or(true, |s| s.len() <= MAX_SQL_BYTES),
+                            .is_none_or(|s| s.len() <= MAX_SQL_BYTES),
                     "tabs.sql",
                     "must be at most 1 MiB",
                 )

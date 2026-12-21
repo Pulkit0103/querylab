@@ -79,7 +79,7 @@ pub fn verify(secret: &[u8], code: &str, unix_secs: u64, last_used: Option<u64>)
         .map(|d| current + d)
         .filter(|&s| s >= 0)
         .map(|s| s as u64)
-        .filter(|&s| last_used.map_or(true, |l| s > l))
+        .filter(|&s| last_used.is_none_or(|l| s > l))
         .find(|&s| code_at(secret, s) == wanted)
 }
 

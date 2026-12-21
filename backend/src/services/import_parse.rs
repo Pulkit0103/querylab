@@ -383,7 +383,7 @@ fn is_decimal(s: &str) -> bool {
 }
 
 fn absent_or_digits(s: Option<&str>) -> bool {
-    s.map_or(true, digits)
+    s.is_none_or(digits)
 }
 
 fn is_boolean(s: &str) -> bool {

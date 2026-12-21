@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Copy, LogOut, MailPlus, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 
+import { AssistantSettings } from "@/components/assistant/assistant-settings";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageContainer } from "@/components/common/page-container";
 import { Button } from "@/components/ui/button";
@@ -256,6 +257,9 @@ export default function TeamPage() {
           }
           className="h-72 rounded-lg border bg-card"
         />
+        <div className="mt-4 max-w-4xl">
+          <AssistantSettings workspaceId={workspace.id} />
+        </div>
       </PageContainer>
     );
   }
@@ -265,6 +269,7 @@ export default function TeamPage() {
       <div className="grid max-w-4xl gap-4">
         {canManageMembers(workspace.role) && <Invite workspace={workspace} />}
         <Members workspace={workspace} />
+        <AssistantSettings workspaceId={workspace.id} />
         <Settings key={workspace.id} workspace={workspace} />
       </div>
     </PageContainer>

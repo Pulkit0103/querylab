@@ -9,6 +9,10 @@ use thiserror::Error;
 
 use crate::utils::crypto::EncryptionKey;
 
+pub mod assistant;
+
+pub use assistant::AssistantConfig;
+
 /// Development-only key published in `.env.example`. Never valid in production.
 pub const DEV_ENCRYPTION_KEY: &str = "ngSxD0iS9jusyKYm69L1zh9617mM1Y9WJ8TeX3N0TrU=";
 
@@ -109,6 +113,8 @@ pub struct Config {
     pub redis_url: Option<String>,
     /// Key prefix in Redis, so deployments can share a server.
     pub redis_prefix: String,
+    /// The AI SQL assistant.
+    pub assistant: AssistantConfig,
 }
 
 /// How emails (password resets, invitations) are delivered.
@@ -214,6 +220,7 @@ impl Config {
         let query_max_rows: usize = parse_or("QUERY_MAX_ROWS", 10_000)?;
         let allow_private_networks: bool = parse_or("ALLOW_PRIVATE_NETWORKS", false)?;
         let email = load_email(&environment)?;
+        let assistant = AssistantConfig::from_env(&environment)?;
         let metrics_token = optional("METRICS_TOKEN");
         if metrics_token.as_ref().is_some_and(|t| t.len() < 16) {
             return Err(ConfigError::Invalid {
@@ -295,6 +302,7 @@ impl Config {
             audit_retention_days: parse_or("AUDIT_RETENTION_DAYS", 365)?,
             redis_url: optional("REDIS_URL"),
             redis_prefix: optional("REDIS_PREFIX").unwrap_or_else(|| "querylab".into()),
+            assistant,
         })
     }
 
@@ -343,6 +351,7 @@ impl Config {
             audit_retention_days: 365,
             redis_url: None,
             redis_prefix: "querylab".into(),
+            assistant: AssistantConfig::disabled(),
         }
     }
 }

@@ -103,6 +103,9 @@ const ALLOWED_WRITES: &[(&str, &str)] = &[
     ("POST", "/dashboards"),
     ("POST", "/dashboards/{id}/widgets"),
     ("POST", "/dashboards/{id}/widgets/{widget_id}/run"),
+    // The assistant, under the demo's shared daily allowance.
+    ("POST", "/assistant/explain"),
+    ("POST", "/assistant/fix"),
 ];
 
 /// Reads refused to demo accounts: they show other visitors' details.
