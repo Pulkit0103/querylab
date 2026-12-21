@@ -113,6 +113,79 @@ jobs:
           docker logs api
           test "$code" = "503"
           curl -s -D - -o /dev/null http://127.0.0.1:8080/api/version | grep -i "x-content-type-options: nosniff"
+      - name: Build web image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: false
+          load: true
+          tags: querylab-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - name: Smoke test web image (serves the sign-in page)
+        run: |
+          docker run -d --name web -p 3000:3000 querylab-web:ci
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/login || true)
+            [ "$code" = "200" ] && break
+            sleep 1
+          done
+          docker logs web
+          test "$code" = "200"
+
+  helm:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/helm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Lint
+        run: |
+          helm lint querylab
+          helm lint querylab --set assistant.enabled=true --set assistant.provider=gemini
+          helm lint querylab --set assistant.enabled=true --set assistant.provider=anthropic --set assistant.tier=paid
+      - name: Render each provider
+        run: |
+          set -euo pipefail
+          helm template ql querylab --set assistant.enabled=true --set assistant.provider=gemini \
+            --set assistant.effort.explain=low --set assistant.modelPerAction.fix=gemini-3.6-flash \
+            --set ingress.enabled=true > gemini.yaml
+          helm template ql querylab --set assistant.enabled=true --set assistant.provider=anthropic \
+            --set assistant.tier=paid > anthropic.yaml
+          helm template ql querylab > off.yaml
+          grep -q 'ASSISTANT_PROVIDER: "gemini"' gemini.yaml
+          grep -q 'ASSISTANT_EFFORT_EXPLAIN: "low"' gemini.yaml
+          grep -q 'ASSISTANT_MODEL_FIX: "gemini-3.6-flash"' gemini.yaml
+          grep -q 'name: GEMINI_API_KEY' gemini.yaml
+          grep -q 'kind: Ingress' gemini.yaml
+          grep -q 'ASSISTANT_PROVIDER: "anthropic"' anthropic.yaml
+          grep -q 'name: ANTHROPIC_API_KEY' anthropic.yaml
+          grep -q 'ASSISTANT_ENABLED: "false"' off.yaml
+          if grep -q '_API_KEY' off.yaml; then echo "key variable rendered while the assistant is off"; exit 1; fi
+      - name: Keys only come from Secrets
+        run: |
+          set -euo pipefail
+          for f in gemini.yaml anthropic.yaml; do
+            # No key is a ConfigMap entry, every key variable is a secretKeyRef,
+            # and the chart never creates a Secret itself.
+            if grep -E '^\s+(GEMINI|ANTHROPIC)_API_KEY:' "$f"; then echo "$f: key in a ConfigMap"; exit 1; fi
+            grep -A2 -E 'name: (GEMINI|ANTHROPIC)_API_KEY' "$f" | grep -q secretKeyRef
+            if grep -E '^kind: Secret' "$f"; then echo "$f: chart renders a Secret"; exit 1; fi
+          done
+      - name: Refuses invalid settings
+        run: |
+          set -uo pipefail
+          refused() {
+            if helm template ql querylab "$@" > /dev/null 2>&1; then echo "accepted: $*"; exit 1; fi
+          }
+          refused --set api.replicas=2
+          refused --set assistant.provider=openai
+          refused --set assistant.enabled=true --set assistant.gemini.apiKey.existingSecret=
+          refused --set assistant.effort.explain=extreme
+          helm template ql querylab --set api.replicas=2 --set redis.urlSecret.name=querylab-redis > /dev/null
 
   frontend:
     name: Frontend (Next.js)
@@ -184,6 +257,16 @@ jobs:
         working-directory: backend
         run: cargo build --locked
 
+      # Stands in for the Gemini API so the AI assistant runs without a key.
+      - name: Start mock model provider
+        working-directory: frontend
+        run: |
+          nohup node e2e/mock-gemini.mjs --port 8090 --key e2e-key > "$RUNNER_TEMP/mock-gemini.log" 2>&1 &
+          for i in $(seq 1 20); do
+            curl -sf http://127.0.0.1:8090/health && break
+            sleep 0.5
+          done
+
       - name: Start API
         working-directory: backend
         env:
@@ -191,6 +274,10 @@ jobs:
           REDIS_URL: redis://localhost:6379
           # The test database is the target too, on the runner's loopback.
           ALLOW_PRIVATE_NETWORKS: "true"
+          ASSISTANT_ENABLED: "true"
+          ASSISTANT_PROVIDER: gemini
+          GEMINI_BASE_URL: http://127.0.0.1:8090
+          GEMINI_API_KEY: e2e-key
         run: |
           export ENCRYPTION_KEY="$(openssl rand -base64 32)"
           nohup ./target/debug/querylab-api > "$RUNNER_TEMP/api.log" 2>&1 &
@@ -248,7 +335,9 @@ jobs:
 
       - name: API log
         if: failure()
-        run: cat "$RUNNER_TEMP/api.log"
+        run: |
+          cat "$RUNNER_TEMP/api.log"
+          cat "$RUNNER_TEMP/mock-gemini.log" || true
 
       - uses: actions/upload-artifact@v4
         if: failure()

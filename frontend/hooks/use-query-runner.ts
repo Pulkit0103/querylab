@@ -86,7 +86,12 @@ export function useQueryRunner() {
         const apiErr =
           err instanceof ApiError ? err : new ApiError(0, "unknown", err instanceof Error ? err.message : "Unknown error");
         const { text, detail } = describeError(apiErr);
-        s.failExec(tabId, { code: apiErr.code, message: text, details: { ...(apiErr.details as object), sqlOffset: opts.offset ?? 0 } });
+        s.failExec(tabId, {
+          code: apiErr.code,
+          message: text,
+          // The statement and connection let "Fix with AI" send exactly what failed.
+          details: { ...(apiErr.details as object), sqlOffset: opts.offset ?? 0, sql, connectionId },
+        });
         s.addMessage(tabId, {
           level: apiErr.code === "query_cancelled" ? "warning" : "error",
           text: apiErr.code === "query_cancelled" ? "Query cancelled." : text,

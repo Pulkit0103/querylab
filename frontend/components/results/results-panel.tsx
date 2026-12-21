@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { AlertTriangle, BarChart3, Download, GitBranch, Loader2, Table2, XCircle } from "lucide-react";
+import { AlertTriangle, BarChart3, Download, GitBranch, Loader2, Sparkles, Table2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 
 import { ChartTab } from "@/components/charts/chart-tab";
@@ -124,12 +124,13 @@ function TabLabel({ children, badge }: { children: ReactNode; badge?: ReactNode 
   );
 }
 
-export function ResultsPanel({ tabId }: { tabId: string }) {
+export function ResultsPanel({ tabId, onFixWithAi }: { tabId: string; onFixWithAi?: () => void }) {
   const runtime = useEditorStore((s) => s.runtime[tabId]) ?? null;
   const setView = useEditorStore((s) => s.setView);
   const rt: TabRuntime = runtime ?? {
     exec: { status: "idle" },
     plan: null,
+    planSource: null,
     planError: null,
     messages: [],
     view: "results",
@@ -185,6 +186,12 @@ export function ResultsPanel({ tabId }: { tabId: string }) {
             </span>
             {source && success.columns.length > 0 && <ExportAll source={source} />}
           </div>
+        )}
+        {/* In the tab bar so it shows on Messages too, where a failure lands. */}
+        {onFixWithAi && rt.exec.status === "error" && rt.exec.error.code === "sql_error" && (
+          <Button size="xs" variant="outline" className="ml-auto" onClick={onFixWithAi}>
+            <Sparkles className="size-3.5 text-brand" /> Fix with AI
+          </Button>
         )}
       </div>
       <TabsContent value="results" className="min-h-0 flex-1">

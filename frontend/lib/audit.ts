@@ -11,6 +11,7 @@ export const ACTION_GROUPS: { value: string; label: string }[] = [
   { value: "migration.", label: "Migrations" },
   { value: "connection.", label: "Connections" },
   { value: "session.", label: "Database sessions" },
+  { value: "assistant.", label: "AI assistant" },
 ];
 
 const LABELS: Record<string, string> = {
@@ -39,6 +40,8 @@ const LABELS: Record<string, string> = {
   "connection.updated": "Connection updated",
   "connection.deleted": "Connection deleted",
   "session.signalled": "Database session cancelled/terminated",
+  "assistant.requested": "AI assistant request",
+  "workspace.assistant_updated": "AI assistant settings changed",
 };
 
 export const actionLabel = (action: string) => LABELS[action] ?? action;
@@ -56,7 +59,7 @@ export function summarize(e: Pick<AuditEvent, "detail">): string {
   if (!d) return "";
   const parts: string[] = [];
   if (typeof d.sql === "string") parts.push(d.sql.replace(/\s+/g, " ").slice(0, 160));
-  for (const key of ["status", "rows", "target", "reason", "email", "name"]) {
+  for (const key of ["status", "rows", "target", "reason", "email", "name", "outcome", "provider", "model", "enabled"]) {
     const v = d[key];
     if (v !== undefined && v !== null && key !== "sql") parts.push(`${key}: ${String(v)}`);
   }

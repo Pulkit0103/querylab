@@ -89,9 +89,9 @@ impl<'a> ApiTokenService<'a> {
         let Some(owner) = repo::find_live(&self.state.db, &hash_token(secret)).await? else {
             return Ok(None);
         };
-        let stale = owner.last_used_at.map_or(true, |t| {
-            (Utc::now() - t).num_seconds() >= TOUCH_INTERVAL_SECS
-        });
+        let stale = owner
+            .last_used_at
+            .is_none_or(|t| (Utc::now() - t).num_seconds() >= TOUCH_INTERVAL_SECS);
         if stale {
             repo::touch(&self.state.db, owner.token_id).await?;
         }

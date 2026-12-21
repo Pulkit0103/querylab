@@ -4,6 +4,7 @@
 pub mod account;
 pub mod admin;
 pub mod api_tokens;
+pub mod assistant;
 pub mod audit;
 pub mod auth;
 pub mod connections;

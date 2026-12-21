@@ -1,0 +1,12 @@
+apiVersion: v2
+name: querylab
+description: QueryLab, a browser SQL workspace for PostgreSQL (Rust API and Next.js web app).
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - sql
+  - postgresql
+home: https://github.com/Pulkit0103/querylab
+sources:
+  - https://github.com/Pulkit0103/querylab

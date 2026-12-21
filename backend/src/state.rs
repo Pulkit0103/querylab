@@ -6,8 +6,8 @@ use crate::{
     config::Config,
     middleware::{metrics::Metrics, rate_limit::RateLimiter},
     services::{
-        data_jobs::DataJobs, execution::ExecutionRegistry, mailer::Mailer,
-        shared_state::SharedStore,
+        assistant::provider::Provider, data_jobs::DataJobs, execution::ExecutionRegistry,
+        mailer::Mailer, shared_state::SharedStore,
     },
     utils::crypto::CredentialCipher,
 };
@@ -29,6 +29,10 @@ pub struct AppState {
     pub query_limiter: Arc<RateLimiter>,
     /// Throttles monitoring refreshes, per user, connection and view.
     pub monitor_limiter: Arc<RateLimiter>,
+    /// Throttles AI assistant requests, per user.
+    pub assistant_limiter: Arc<RateLimiter>,
+    /// The AI assistant's model provider; `None` when the assistant is off.
+    pub assistant: Option<Arc<Provider>>,
     /// Running executions (cancellation and concurrency limits).
     pub executions: Arc<ExecutionRegistry>,
     /// Imports and mock data runs in progress.
@@ -51,6 +55,17 @@ impl AppState {
         let query_limiter = RateLimiter::new("query", config.query_rate_limit_per_minute, minute);
         // The UI refreshes every 5 s at most; leave room for manual refreshes.
         let monitor_limiter = RateLimiter::new("monitor", MONITOR_REFRESHES_PER_MINUTE, minute);
+        let assistant_limiter =
+            RateLimiter::new("assistant", config.assistant.rate_limit_per_minute, minute);
+        // `main` validates this at start-up; a failure here only turns the
+        // assistant off.
+        let assistant = match Provider::from_config(&config.assistant) {
+            Ok(provider) => provider.map(Arc::new),
+            Err(err) => {
+                tracing::error!(error = %err, "AI assistant turned off: provider setup failed");
+                None
+            }
+        };
         let jobs = Arc::new(DataJobs::new(config.import_memory_budget));
         let mailer = Arc::new(Mailer::new(config.email.clone()));
         Self {
@@ -61,6 +76,8 @@ impl AppState {
             connect_limiter: Arc::new(connect_limiter),
             query_limiter: Arc::new(query_limiter),
             monitor_limiter: Arc::new(monitor_limiter),
+            assistant_limiter: Arc::new(assistant_limiter),
+            assistant,
             executions: Arc::new(ExecutionRegistry::default()),
             jobs,
             mailer,
@@ -76,6 +93,7 @@ impl AppState {
             &self.connect_limiter,
             &self.query_limiter,
             &self.monitor_limiter,
+            &self.assistant_limiter,
         ] {
             limiter.attach(store.clone());
         }

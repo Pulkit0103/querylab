@@ -1,0 +1,117 @@
+{{- $a := .Values.assistant -}}
+{{- $sel := dict "ctx" . "component" "api" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "querylab.fullname" . }}-api
+  labels:
+    {{- include "querylab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  replicas: {{ .Values.api.replicas }}
+  selector:
+    matchLabels:
+      {{- include "querylab.selectorLabels" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "querylab.selectorLabels" $sel | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.api.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: api
+          image: {{ include "querylab.image" (dict "image" .Values.api.image "appVersion" .Chart.AppVersion) | quote }}
+          imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.api.service.port }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "querylab.fullname" . }}-api
+            {{- with .Values.api.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.api.secret.name | quote }}, key: {{ .Values.api.secret.databaseUrlKey | quote }} }
+            - name: ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.api.secret.name | quote }}, key: {{ .Values.api.secret.encryptionKeyKey | quote }} }
+            {{- with .Values.redis.urlSecret }}
+            {{- if .name }}
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef: { name: {{ .name | quote }}, key: {{ .key | quote }} }
+            {{- end }}
+            {{- end }}
+            {{- if $a.enabled }}
+            {{- $key := index $a $a.provider "apiKey" }}
+            - name: {{ ternary "GEMINI_API_KEY" "ANTHROPIC_API_KEY" (eq $a.provider "gemini") }}
+              valueFrom:
+                secretKeyRef: { name: {{ $key.existingSecret | quote }}, key: {{ $key.key | quote }} }
+            {{- end }}
+            {{- with .Values.api.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          # /api/version answers while the process runs; /health also needs
+          # the metadata database, so it only gates traffic.
+          livenessProbe:
+            httpGet: { path: /api/version, port: http }
+            periodSeconds: 15
+            failureThreshold: 4
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          startupProbe:
+            httpGet: { path: /api/version, port: http }
+            periodSeconds: 2
+            failureThreshold: 60
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          {{- with .Values.api.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.api.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "querylab.fullname" . }}-api
+  labels:
+    {{- include "querylab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  type: {{ .Values.api.service.type }}
+  selector:
+    {{- include "querylab.selectorLabels" $sel | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.api.service.port }}
+      targetPort: http

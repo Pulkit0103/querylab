@@ -74,6 +74,8 @@ const QUERY_WRITES: &[(&str, &str)] = &[
     ("POST", "/connections/{id}/data/export"),
     ("POST", "/connections/{id}/exports"),
     ("POST", "/dashboards/{id}/widgets/{widget_id}/run"),
+    ("POST", "/assistant/explain"),
+    ("POST", "/assistant/fix"),
 ];
 
 /// Whether a token with `scope` may call `route` (the matched route, with or
@@ -165,6 +167,13 @@ mod tests {
             Some("/api/dashboards/{id}/widgets/{widget_id}/run")
         ));
         assert!(!token_allows(query, &post, Some("/api/queries")));
+        assert!(token_allows(query, &post, Some("/api/assistant/fix")));
+        assert!(!token_allows(read, &post, Some("/api/assistant/explain")));
+        assert!(!token_allows(
+            query,
+            &Method::PUT,
+            Some("/api/workspaces/{id}/assistant")
+        ));
         assert!(!token_allows(query, &delete, Some("/api/connections/{id}")));
         assert!(token_allows(write, &post, Some("/api/queries")));
         assert!(token_allows(write, &delete, Some("/api/connections/{id}")));

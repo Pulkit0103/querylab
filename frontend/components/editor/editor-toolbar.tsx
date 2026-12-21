@@ -9,6 +9,7 @@ import {
   Loader2,
   Play,
   Save,
+  Sparkles,
   Square,
   Wand2,
   XCircle,
@@ -34,6 +35,8 @@ interface EditorToolbarProps {
   onClear: () => void;
   /** Extra controls rendered next to Explain (e.g. EXPLAIN ANALYZE menu). */
   explainExtra?: ReactNode;
+  /** Explains the current statement with the AI assistant; hidden when absent. */
+  onAiExplain?: () => void;
 }
 
 function Kbd({ children }: { children: ReactNode }) {
@@ -147,6 +150,16 @@ export function EditorToolbar(props: EditorToolbarProps) {
         <span className="hidden sm:inline">Explain</span>
       </ToolButton>
       {props.explainExtra}
+      {props.onAiExplain && (
+        <ToolButton
+          label="Explain with AI"
+          onClick={props.onAiExplain}
+          disabled={running || !props.canRun}
+        >
+          <Sparkles className="size-3.5 text-brand" />
+          <span className="hidden xl:inline">Explain with AI</span>
+        </ToolButton>
+      )}
 
       <Separator orientation="vertical" className="mx-1 h-5" />
 

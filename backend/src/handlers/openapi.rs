@@ -35,12 +35,12 @@ pub fn document() -> Value {
         "description": "Workspace to list; defaults to your personal workspace.",
         "schema": { "type": "string", "format": "uuid" }
     });
-    json!({
+    let mut doc = json!({
         "openapi": "3.1.0",
         "info": {
             "title": "QueryLab API",
             "version": "1",
-            "description": "Run SQL and read results from scripts and integrations. Authenticate with a personal API token from Settings → API tokens: `Authorization: Bearer ql_pat_…`. A token's scope limits it: `read` (GET requests), `query` (also run, explain, cancel and export queries and run dashboard widgets) or `write` (everything except account security, tokens and access management). Requests with a token need no CSRF header. Errors share one envelope: `{\"error\": {\"code\", \"message\", \"details\"}}`."
+            "description": "Run SQL and read results from scripts and integrations. Authenticate with a personal API token from Settings → API tokens: `Authorization: Bearer ql_pat_…`. A token's scope limits it: `read` (GET requests), `query` (also run, explain, cancel and export queries, run dashboard widgets and ask the AI assistant) or `write` (everything except account security, tokens and access management). Requests with a token need no CSRF header. Errors share one envelope: `{\"error\": {\"code\", \"message\", \"details\"}}`."
         },
         "servers": [{ "url": "/" }],
         "security": [{ "token": [] }],
@@ -139,7 +139,48 @@ pub fn document() -> Value {
                 "Dashboard": { "type": "object", "properties": { "id": { "type": "string", "format": "uuid" }, "name": { "type": "string" }, "description": { "type": ["string", "null"] }, "widget_count": { "type": "integer" } } }
             }
         }
-    })
+    });
+    let (paths, schemas) = assistant();
+    for (section, extra) in [("paths", paths), ("components/schemas", schemas)] {
+        let target = doc
+            .pointer_mut(&format!("/{section}"))
+            .and_then(Value::as_object_mut)
+            .expect("document section");
+        if let Value::Object(extra) = extra {
+            target.extend(extra);
+        }
+    }
+    doc
+}
+
+/// The AI assistant's paths and schemas. Kept apart from `document` so each
+/// `json!` stays within the macro's recursion limit.
+fn assistant() -> (Value, Value) {
+    let explain_body = json!({ "type": "object", "required": ["connection_id", "sql"], "properties": { "connection_id": { "type": "string", "format": "uuid" }, "sql": { "type": "string", "maxLength": 51200 } } });
+    let error = json!({ "type": "object", "required": ["message"], "properties": { "message": { "type": "string" }, "sqlstate": { "type": "string" }, "position": { "type": "integer" }, "detail": { "type": "string" }, "hint": { "type": "string" } } });
+    let fix_body = json!({ "type": "object", "required": ["connection_id", "sql", "error"], "properties": { "connection_id": { "type": "string", "format": "uuid" }, "sql": { "type": "string", "maxLength": 51200 }, "error": error } });
+    let paths = json!({
+        "/api/assistant/explain": {
+            "post": {
+                "summary": "Explain a statement in plain language (AI assistant)", "tags": ["Assistant"],
+                "description": "Sends the SQL and the schema of the tables it names to the server's model provider. Needs the assistant turned on for the connection's workspace and the `query` scope.",
+                "requestBody": { "required": true, "content": { "application/json": { "schema": explain_body } } },
+                "responses": ok(r("AssistantReply"), "The explanation")
+            }
+        },
+        "/api/assistant/fix": {
+            "post": {
+                "summary": "Suggest a fix for a failed statement (AI assistant)", "tags": ["Assistant"],
+                "description": "The suggestion is text only; nothing runs. Needs the `query` scope.",
+                "requestBody": { "required": true, "content": { "application/json": { "schema": fix_body } } },
+                "responses": ok(r("AssistantReply"), "The suggested fix")
+            }
+        }
+    });
+    let schemas = json!({
+        "AssistantReply": { "type": "object", "properties": { "action": { "type": "string", "enum": ["explain", "fix"] }, "sql": { "type": "string", "description": "Suggested SQL; empty for Explain" }, "explanation": { "type": "string", "description": "Markdown" }, "assumptions": { "type": "array", "items": { "type": "string" } }, "warnings": { "type": "array", "items": { "type": "string" } }, "changes_data": { "type": "boolean" }, "provider": { "type": "string", "enum": ["gemini", "anthropic"] }, "model": { "type": "string" }, "usage": { "type": "object", "properties": { "input_tokens": { "type": "integer" }, "output_tokens": { "type": "integer" } } } } }
+    });
+    (paths, schemas)
 }
 
 /// Public: the API description.

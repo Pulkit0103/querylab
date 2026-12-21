@@ -41,6 +41,25 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    if config.assistant.enabled {
+        // Fails start-up on a provider that cannot be set up.
+        querylab_api::services::assistant::provider::Provider::from_config(&config.assistant)?;
+        tracing::info!(settings = %config.assistant.describe(), "AI assistant enabled");
+        if config.environment.is_production()
+            && config.assistant.tier == querylab_api::config::assistant::AssistantTier::Free
+        {
+            if config.assistant.allow_free_tier_for_customers {
+                tracing::warn!("AI assistant: customer workspaces may use a free tier whose prompts the provider may use to improve its products");
+            } else {
+                tracing::info!(
+                    "AI assistant: free tier, so only the demo account can use it in production"
+                );
+            }
+        }
+    } else {
+        tracing::info!("AI assistant disabled");
+    }
+
     let addr = config.bind_addr;
     let redis = config.redis_url.clone();
     let prefix = config.redis_prefix.clone();

@@ -685,7 +685,7 @@ impl Validate for MockRequest {
             }
         }
         v.check(
-            self.seed.map_or(true, |s| s < (1 << 53)),
+            self.seed.is_none_or(|s| s < (1 << 53)),
             "seed",
             "must be below 2^53",
         );

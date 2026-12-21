@@ -134,6 +134,8 @@ The repository includes a Blueprint (`render.yaml`).
 | `METRICS_TOKEN` | 16+ random characters | optional; enables `GET /metrics` on the API origin for Prometheus |
 | `ERROR_WEBHOOK_URL` | e.g. a Slack incoming webhook | optional; receives ERROR events as JSON |
 | `AUDIT_RETENTION_DAYS` | `365` | audit events older than this are purged daily (`0` keeps them) |
+| `ASSISTANT_ENABLED` / `ASSISTANT_PROVIDER` / `ASSISTANT_TIER` | `false` / `gemini` / `free` | optional AI assistant; see [AI assistant](#ai-assistant) |
+| `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` | the provider's key | required only when the assistant is enabled |
 
 **`TRUSTED_PROXY_HOPS`** decides which `X-Forwarded-For` entry counts as
 the client address for rate limiting.
@@ -260,6 +262,99 @@ After every production deploy, check all of the following:
   query uses its own short-lived connection to the target database, so
   load on target databases tracks `MAX_CONCURRENT_QUERIES_PER_USER` × the
   number of active users.
+
+## AI assistant
+
+The assistant explains SQL and suggests fixes for failed statements. It uses
+**Google Gemini** or **Anthropic**, chosen per deployment. It stays off until
+two things are true:
+
+1. The server enables it with a provider key.
+2. A workspace admin turns it on under **Team Workspace → AI assistant**.
+
+Each request sends the statement, the database error and the names and types
+of the tables the statement mentions. It never sends query results. Sample
+column values are sent only if both of these allow it: the server
+(`ASSISTANT_SAMPLE_VALUES_ALLOWED`) and the workspace.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `ASSISTANT_ENABLED` | `false` | the kill switch; with it off, `GET /api/auth/options` reports `assistant: false` |
+| `ASSISTANT_PROVIDER` | `gemini` | `gemini` or `anthropic` |
+| `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` | — | the chosen provider's key; the API refuses to start without it while enabled |
+| `ASSISTANT_TIER` | `free` | `free` is the Gemini free tier. Google may use free-tier prompts to improve its products. In production, free tier serves only the demo account unless `ASSISTANT_ALLOW_FREE_TIER_FOR_CUSTOMERS=true`. Use `paid` for real workspaces. |
+| `ASSISTANT_MODEL`, `ASSISTANT_MODEL_<ACTION>` | `gemini-3.8-flash` / `claude-opus-5-5` | `<ACTION>` is `EXPLAIN`, `FIX`, `ASK` or `OPTIMIZE` |
+| `ASSISTANT_EFFORT_<ACTION>` | `low` (explain), `medium` (fix, ask), `high` (optimize) | thinking depth per action |
+| `ASSISTANT_RATE_LIMIT_PER_MINUTE` | `10` | per user |
+| `ASSISTANT_MONTHLY_TOKENS` | `2000000` | per workspace; `0` means no limit |
+| `ASSISTANT_DEMO_DAILY_REQUESTS` | `200` | for the whole demo account |
+| `ASSISTANT_TIMEOUT_SECS` / `ASSISTANT_MAX_OUTPUT_TOKENS` | `60` / `4096` | per provider call |
+| `GEMINI_BASE_URL` / `GEMINI_API_VERSION` | Google's endpoint / `v1beta` | must be `https://` in production |
+| `ANTHROPIC_BASE_URL` / `ANTHROPIC_FALLBACKS` | Anthropic's endpoint / `default` | `none` turns off the server-side fallback model used when a request is declined |
+
+When the API starts, it logs the provider, model and tier, never the key.
+Usage is recorded per request in `assistant_usage`. Admins see the month's
+tokens on the Team Workspace page. Each request also writes an
+`assistant.requested` audit event, which contains no SQL.
+
+Answers arrive as one JSON response, not a stream. Explain and Fix are
+short, so a single response is enough; streaming comes with the Ask panel.
+
+## Kubernetes (Helm)
+
+The chart in `deploy/helm/querylab` runs the API and the web app as two
+Deployments with Services. It also has an optional Ingress that serves `/`
+from the web app and `/api` from the API on one host, which keeps the
+session cookie first-party. CI lints and renders it for each provider.
+
+1. Build and push the images:
+   - `backend/Dockerfile` → `querylab-api`
+   - `frontend/Dockerfile` → `querylab-web`. Without the Ingress, also pass
+     `--build-arg BACKEND_URL=http://<release>-api:8080`, because Next.js
+     fixes the `/api` rewrite at build time.
+2. Create the Secrets. The chart never creates Secrets and never reads keys
+   from values.
+
+   ```bash
+   kubectl create secret generic querylab \
+     --from-literal=database-url='postgres://…?sslmode=require' \
+     --from-literal=encryption-key="$(openssl rand -base64 32)"
+   # Only when the assistant is enabled:
+   kubectl create secret generic querylab-ai --from-file=gemini-api-key=./gemini.key
+   ```
+
+3. Install:
+
+   ```bash
+   helm install querylab deploy/helm/querylab \
+     --set api.image.repository=<registry>/querylab-api \
+     --set web.image.repository=<registry>/querylab-web \
+     --set ingress.enabled=true --set ingress.host=querylab.example.com \
+     --set api.appBaseUrl=https://querylab.example.com
+   ```
+
+The assistant's settings live under `assistant:` in `values.yaml`, and the
+chart renders them as the variables above. For example, to use Anthropic on
+a paid plan:
+
+```yaml
+assistant:
+  enabled: true
+  provider: anthropic
+  tier: paid
+  effort: { explain: low, fix: medium }
+  anthropic:
+    apiKey: { existingSecret: querylab-ai, key: anthropic-api-key }
+```
+
+The chart refuses these settings at install time:
+
+- more than one API replica without `redis.urlSecret`;
+- an unknown provider, action or effort;
+- an enabled assistant without a key Secret.
+
+With more than one replica, also route each user to one instance (sticky
+sessions); see [Scaling notes](#scaling-notes).
 
 ## Running the production image locally
 

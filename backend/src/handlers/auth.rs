@@ -154,5 +154,8 @@ pub async fn options(State(state): State<AppState>) -> AppResult<Json<serde_json
     Ok(Json(json!({
         "password_reset": state.mailer.is_enabled(),
         "demo": demo,
+        // Whether workspaces can see the assistant's settings; each
+        // workspace reports whether its members can use it.
+        "assistant": state.assistant.is_some(),
     })))
 }

@@ -1421,10 +1421,25 @@ credentials, audit export to storage for a bucket.
 
 **Goal:** help people write, understand and fix SQL against their own
 databases, without giving up the safety rules the rest of QueryLab keeps.
-**Status:** ☐ planned. Works with **Google Gemini or Anthropic Claude**,
-chosen per deployment through Helm values (or the same environment
-variables on Render). Starts on the Gemini API free tier for development and
-the demo.
+**Status:** ◐ 17a delivered. Real provider keys are still to be configured,
+so production runs with the assistant off. 17b and 17c are planned. Works
+with **Google Gemini or Anthropic Claude**, chosen per deployment through
+Helm values (or the same environment variables on Render). Starts on the
+Gemini API free tier for development and the demo.
+
+**17a as built:**
+
+- Explain and Fix return one JSON response each, not a stream. Streaming
+  (SSE) comes with the Ask panel in 17b.
+- The Gemini adapter is tested against a local HTTP mock that returns JSON
+  `generateContent` responses. The Anthropic adapter uses the SDK's mock
+  client.
+- The Playwright test runs against `frontend/e2e/mock-gemini.mjs`, so CI
+  needs no keys.
+- **Fix with AI** sits in the results panel's tab bar, so it shows on
+  Messages too, where a failed query lands.
+- The Helm chart is in `deploy/helm/querylab`. The web image is
+  `frontend/Dockerfile`, which uses Next.js standalone output.
 
 ### What users get
 

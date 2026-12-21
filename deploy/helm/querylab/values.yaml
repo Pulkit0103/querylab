@@ -1,0 +1,123 @@
+# QueryLab Helm values.
+#
+# Credentials never go in this file: the chart reads them from Secrets you
+# create (see docs/DEPLOYMENT.md, "Kubernetes (Helm)"). Every other setting is
+# rendered into a ConfigMap as the API's environment variables.
+
+nameOverride: ""
+fullnameOverride: ""
+imagePullSecrets: []
+
+api:
+  # Built from backend/Dockerfile and pushed to your registry.
+  image:
+    repository: querylab-api
+    tag: ""            # defaults to the chart's appVersion
+    pullPolicy: IfNotPresent
+  # More than one replica needs Redis (redis.urlSecret) for shared rate
+  # limits and query cancellation.
+  replicas: 1
+  environment: production   # APP_ENV
+  logFormat: json
+  rustLog: querylab_api=info,tower_http=info,sqlx=warn
+  runMigrations: true
+  # Public URL of the web app, used in emailed links.
+  appBaseUrl: ""
+  # Only needed when the browser calls the API from another origin.
+  corsOrigins: ""
+  cookieSecure: true
+  # Proxies in front of the API that append X-Forwarded-For (the Ingress
+  # controller counts as one).
+  trustedProxyHops: 1
+  # Lets users connect to private addresses. Keep false unless every
+  # database on the cluster network is meant to be reachable (SSRF).
+  allowPrivateNetworks: false
+  # Required Secret: `database-url` (metadata database) and `encryption-key`
+  # (32 random bytes, base64; back it up).
+  secret:
+    name: querylab
+    databaseUrlKey: database-url
+    encryptionKeyKey: encryption-key
+  # Further settings as plain variables, e.g. EMAIL_PROVIDER or
+  # QUERY_RATE_LIMIT_PER_MINUTE.
+  extraEnv: []
+  # Further variables from Secrets or ConfigMaps (e.g. RESEND_API_KEY).
+  extraEnvFrom: []
+  service:
+    type: ClusterIP
+    port: 8080
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+web:
+  # Built from frontend/Dockerfile. Without the Ingress below, build it with
+  # --build-arg BACKEND_URL=http://<api service>:8080.
+  image:
+    repository: querylab-web
+    tag: ""
+    pullPolicy: IfNotPresent
+  replicas: 1
+  service:
+    type: ClusterIP
+    port: 3000
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 512Mi }
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Optional Redis for several API replicas: a Secret holding its URL.
+redis:
+  urlSecret:
+    name: ""           # e.g. querylab-redis
+    key: redis-url
+
+# Serves the web app on `/` and the API on `/api`, from one host, so the
+# session cookie stays first-party.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: querylab.example.com
+  tls: []
+  #  - secretName: querylab-tls
+  #    hosts: [querylab.example.com]
+
+# The AI SQL assistant. Off unless enabled here AND the provider's key Secret
+# exists; each workspace admin then turns it on for their workspace.
+assistant:
+  enabled: false
+  provider: gemini            # gemini | anthropic
+  # free: the Gemini free tier, for development and the demo only (Google
+  # may use free-tier prompts). paid: real customer workspaces.
+  tier: free
+  allowFreeTierForCustomers: false
+  model: ""                   # empty = provider default (gemini-3.8-flash / claude-opus-5-5)
+  modelPerAction: {}          # e.g. { explain: gemini-3.6-flash }
+  effort: {}                  # e.g. { explain: low, fix: medium }; defaults per action
+  sampleValuesAllowed: false  # ceiling for the per-workspace switch
+  limits:
+    perUserPerMinute: 10
+    monthlyTokensPerWorkspace: 2000000
+    demoDailyRequests: 200
+  timeoutSeconds: 60
+  maxOutputTokens: 4096
+  gemini:
+    baseUrl: https://generativelanguage.googleapis.com
+    apiVersion: v1beta
+    apiKey:
+      existingSecret: querylab-ai
+      key: gemini-api-key
+  anthropic:
+    baseUrl: ""               # empty = https://api.anthropic.com
+    fallbacks: default        # default | none
+    apiKey:
+      existingSecret: querylab-ai
+      key: anthropic-api-key
