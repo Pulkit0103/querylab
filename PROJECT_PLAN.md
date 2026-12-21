@@ -45,6 +45,7 @@ and pull request, and CI must pass before merging.
    - [Phase 11: Demo Account, Landing Page & Onboarding](#phase-11--demo-account-landing-page--onboarding)
    - [Phase 12: Charts & Dashboards](#phase-12--charts--dashboards)
    - [Phase 13: Sharing & Scheduled Queries](#phase-13--sharing--scheduled-queries)
+   - [Phase 15: API Access](#phase-15--api-access)
 5. [Target navigation](#target-navigation)
 6. [Cross-cutting testing strategy](#cross-cutting-testing-strategy)
 7. [Deployment considerations](#deployment-considerations)
@@ -1118,7 +1119,7 @@ and rely on. Phases are delivered in order; each builds on the previous.
 | 12 | Charts & dashboards | ✅ | Chart any result (bar, line, area, pie, number, table), workspace dashboards of saved queries that re-run read-only, auto-refresh, an example dashboard in the demo |
 | 13 | Sharing & scheduled queries | ✅ | Expiring read-only snapshot links for query results and dashboards (13a); scheduled queries with Slack and webhook delivery and alert conditions (13b) |
 | 14 | Plans, usage limits & billing | ☐ | Free / Pro / Team plans per workspace, metered usage (connections, members, executions), Stripe Checkout, customer portal and webhooks, plan enforcement and a billing page. Needs Stripe keys. |
-| 15 | API & integrations | ☐ | Scoped API tokens, a documented REST API (OpenAPI), outgoing webhooks for workspace events |
+| 15 | API & integrations | ✅ | Scoped personal API tokens, an OpenAPI description of the API, Slack and webhook delivery through schedules (13b) |
 | 16 | Admin console & enterprise | ☐ | Platform admin (users, workspaces, usage, suspension), SSO with OIDC (Google, Microsoft), retention policies, audit export to storage |
 
 **Scope note:** the scope rules above exclude AI features. A natural-language
@@ -1325,6 +1326,48 @@ queries.
   and credential-bearing destinations refused.
 - Playwright: create a schedule in the UI, send it now to a webhook served by
   the test, and see the delivery and its history.
+
+---
+
+## Phase 15 — API Access
+
+**Goal:** scripts, notebooks and other tools use QueryLab safely.
+**Status:** ✅ delivered (before Phase 14, which waits for Stripe keys).
+
+- **Personal API tokens** (`ql_pat_…`, shown once, stored as SHA-256 hashes,
+  with an optional expiry of up to a year; 25 active per user). A token acts
+  as its owner, through the same permission checks as a session, limited by
+  its scope:
+  - `read` — GET requests;
+  - `query` — also run, explain, cancel and export queries and run dashboard
+    widgets;
+  - `write` — everything a session may do, except the routes no token may
+    call: account security (password, 2FA, sessions, logout), tokens
+    themselves and access management (members, invitations, grants).
+  Scopes are enforced in the `AuthUser` extractor by matched route, like the
+  demo allow-list, so new routes are covered by the rules. The demo account
+  cannot create tokens.
+- **No CSRF header** is needed for requests authenticated only by a token
+  (no cookie): there is no ambient credential a browser could send
+  cross-site. A request that also carries a session cookie still needs it.
+- `last_used_at` is updated at most every five minutes; creation and
+  revocation are audited.
+- **OpenAPI 3.1** at `GET /api/openapi.json` documents the catalogue, query,
+  library, dashboard and schedule endpoints with the bearer scheme and the
+  error envelope. A test calls every documented operation and fails if one is
+  not routed.
+- **Settings → API tokens:** create (name, scope, expiry) with a ready-to-run
+  `curl` example, list with prefix, scope and last use, revoke.
+
+**Tests**
+- Unit: the scope matrix and the routes no token may call; request
+  validation.
+- `tests/api_tokens_api.rs`: hashes only and no secret in lists; each scope's
+  allowed and refused calls without a CSRF header; the never-list for write
+  tokens; a cookie still requiring CSRF; revoke, expiry and unknown tokens;
+  last use; the demo refused; every OpenAPI operation routed.
+- Playwright: create a token in Settings, call the API with it from a
+  cookie-less client, see the read scope refuse a write, revoke it.
 
 ---
 

@@ -4,6 +4,7 @@
 //! [`AppState`]: crate::state::AppState
 
 pub mod account;
+pub mod api_tokens;
 pub mod audit;
 pub mod audit_log;
 pub mod auth;

@@ -52,6 +52,21 @@ same account also works with its email and password on the sign-in page.
 - Set one up (or refresh it) with `scripts/demo/setup.mjs`; see
   [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#demo-account).
 
+## API
+
+Create a personal token in **Settings → API tokens** (scope `read`, `query`
+or `write`) and send it as a bearer token; no CSRF header is needed:
+
+```bash
+curl -s https://<your-app>/api/query/execute \
+  -H "Authorization: Bearer ql_pat_…" -H "Content-Type: application/json" \
+  -d '{"connection_id": "<id>", "query": "select count(*) from sales.orders"}'
+```
+
+The API is described at `/api/openapi.json` (OpenAPI 3.1). Results can also
+leave QueryLab as read-only **share links** and **scheduled** Slack or webhook
+deliveries.
+
 ## Local development
 
 ### Prerequisites

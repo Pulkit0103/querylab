@@ -4,6 +4,7 @@ import { useTheme } from "next-themes";
 import { Plus } from "lucide-react";
 
 import { AccountSecurity } from "@/components/account/account-security";
+import { ApiTokensSection } from "@/components/account/api-tokens-section";
 import { PageContainer, Section } from "@/components/common/page-container";
 import { ConnectionList } from "@/components/connections/connection-list";
 import { RetentionSetting } from "@/components/library/retention-setting";
@@ -44,6 +45,7 @@ export default function SettingsPage() {
           <ConnectionList />
         </section>
         <ShareLinksSection />
+        <ApiTokensSection />
         <AccountSecurity />
         <Section title="Appearance">
           <div className="flex items-center justify-between gap-4">

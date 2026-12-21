@@ -50,6 +50,8 @@ pub struct AuthUser {
     pub display_name: Option<String>,
     /// The shared demo account: limited to what `services::demo` allows.
     pub demo: bool,
+    /// Set when the request used an API token rather than a session.
+    pub token_scope: Option<crate::models::api_tokens::TokenScope>,
 }
 
 /// Demo sessions are short: the account is shared and reset daily.
@@ -342,6 +344,7 @@ impl<'a> AuthService<'a> {
             email: session.email,
             display_name: session.display_name,
             demo: session.is_demo,
+            token_scope: None,
         }))
     }
 }

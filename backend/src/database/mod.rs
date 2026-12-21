@@ -3,6 +3,7 @@
 //! `services`. All statements are parameterised.
 
 pub mod account;
+pub mod api_tokens;
 pub mod audit;
 pub mod connections;
 pub mod dashboards;
