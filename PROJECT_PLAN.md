@@ -9,8 +9,11 @@ and pull request, and CI must pass before merging.
 **Scope rules**
 
 - PostgreSQL is the only supported database engine for now.
-- No AI-powered features: no LLM integrations, no assistants, and no
-  natural-language SQL generation.
+- AI features only through the SQL assistant (Phase 17): turned on per
+  workspace by an admin, it suggests SQL and explanations but never runs
+  anything by itself, sends schema metadata and the user's own SQL to the
+  model but no row data unless the workspace allows it, and works only
+  through the user's own access.
 - Existing behaviour is preserved. New features extend the current
   architecture (routes → handlers → services → repositories, a typed API
   client, and Zustand stores) and do not replace it.
@@ -47,6 +50,7 @@ and pull request, and CI must pass before merging.
    - [Phase 13: Sharing & Scheduled Queries](#phase-13--sharing--scheduled-queries)
    - [Phase 15: API Access](#phase-15--api-access)
    - [Phase 16: Admin Console](#phase-16--admin-console)
+   - [Phase 17: AI SQL Assistant (plan)](#phase-17--ai-sql-assistant)
 5. [Target navigation](#target-navigation)
 6. [Cross-cutting testing strategy](#cross-cutting-testing-strategy)
 7. [Deployment considerations](#deployment-considerations)
@@ -1123,9 +1127,7 @@ and rely on. Phases are delivered in order; each builds on the previous.
 | 15 | API & integrations | ✅ | Scoped personal API tokens, an OpenAPI description of the API, Slack and webhook delivery through schedules (13b) |
 | 16 | Admin console & enterprise | ◐ | ✅ platform admin console (usage, users, workspaces, suspension). Pending: SSO with OIDC (needs Google/Microsoft OAuth client credentials) and audit export to storage |
 
-**Scope note:** the scope rules above exclude AI features. A natural-language
-SQL assistant (explain, fix and write queries) would be a separate phase and
-needs that rule changed first.
+| 17 | AI SQL assistant | ☐ | Explain and fix queries, write SQL from a question grounded in the database's schema, suggest plan improvements; opt-in per workspace, never runs SQL by itself. Gemini (free tier for development and the demo) or Claude, chosen per deployment through Helm values. |
 
 ---
 
@@ -1412,6 +1414,274 @@ credentials, audit export to storage for a bucket.
 - Playwright: ordinary accounts see no Admin entry and get "Not available";
   an admin (created by CI) suspends an account in the UI, sees its session
   end and sign-in refused, and reinstates it.
+
+---
+
+## Phase 17 — AI SQL Assistant
+
+**Goal:** help people write, understand and fix SQL against their own
+databases, without giving up the safety rules the rest of QueryLab keeps.
+**Status:** ☐ planned. Works with **Google Gemini or Anthropic Claude**,
+chosen per deployment through Helm values (or the same environment
+variables on Render). Starts on the Gemini API free tier for development and
+the demo.
+
+### What users get
+
+| Action | Where | Input sent to the model | Output |
+| --- | --- | --- | --- |
+| **Ask** — write SQL from a question | Editor side panel, `Ctrl+I` | The question, the active connection's schema (looked up through tools, below), the editor's SQL if any | A query, an explanation and its assumptions; **Insert** or **Run** (never automatic) |
+| **Explain** a query | Editor selection, saved queries | The SQL and the schema of the tables it names | A plain-language explanation, step by step for complex queries |
+| **Fix** a failed query | Error message in Results / Messages | The SQL, the error (SQLSTATE, message, position, hint) and the schema of the tables involved | A corrected query and what was wrong, shown as a diff |
+| **Optimize** | Execution Plan tab | The SQL, the plan already shown to the user and the indexes of the tables involved | Suggested rewrites and indexes, each with why; DDL is shown, never applied |
+
+Every suggestion lands in the editor as text. Running it goes through the
+normal execution path, so read-only connections, members' read-only access,
+production guardrails, timeouts and the audit log all still apply. Statements
+that change data or schema are labelled as such before **Run**.
+
+### Two providers behind one interface
+
+The assistant talks to models only through a provider-neutral interface in
+the backend, so the actions, tools, limits and UI are written once:
+
+```rust
+#[async_trait]
+pub trait ModelProvider: Send + Sync {
+    /// One model turn, streamed: text deltas, tool calls, usage, finish.
+    async fn turn(&self, req: TurnRequest) -> Result<TurnStream, ProviderError>;
+    fn id(&self) -> ProviderId; // Gemini | Anthropic
+}
+```
+
+`TurnRequest` carries the system prompt, the conversation (user and
+assistant text, tool calls and tool results), the tool declarations (name,
+description, JSON schema), an **effort** level (`low`, `medium`, `high`), the
+model ID and an output-token limit. The stream yields text deltas, tool
+calls (id, name, arguments), usage (input, output, cached, thinking tokens)
+and one finish reason: `done`, `tool_calls`, `max_tokens` or `refused`.
+
+**Answers come back through a `submit_answer` tool** whose input schema is
+the answer format (`{sql, explanation, assumptions[], warnings[],
+changes_data}`), on both providers. That keeps one mechanism for every
+action and avoids combining tools with schema-constrained output, which is a
+Preview feature on Gemini. Arguments are validated against the schema before
+use; an invalid answer is sent back once as a tool error, then reported.
+
+| Concern | Gemini adapter | Anthropic adapter |
+| --- | --- | --- |
+| Client | REST through `reqwest` (Google has no Rust SDK): `POST {base}/{version}/models/{model}:streamGenerateContent?alt=sse`, key in `x-goog-api-key` | Official Rust SDK (`anthropic` crate), streaming |
+| Default model | `gemini-3.8-flash` (stable; on the free tier) | `claude-opus-5-5` |
+| Tools | `tools[].functionDeclarations`; `toolConfig.functionCallingConfig.mode: VALIDATED`; results as `functionResponse` parts matched by call `id` | Tools with `strict: true`, `tool_choice: auto`; results as `tool_result` blocks |
+| System prompt | `systemInstruction` | `system` |
+| Effort | `generationConfig.thinkingConfig.thinkingLevel` `LOW` / `MEDIUM` / `HIGH` | `output_config.effort` `low` / `medium` / `high` (thinking is always on for this model) |
+| Refusals | `promptFeedback.blockReason` or a safety `finishReason` → `refused` | `stop_reason: refusal` → `refused`; server-side fallbacks on (`fallbacks: "default"`) |
+| Caching | Implicit caching where the model supports it | `cache_control` on the stable prefix |
+| Usage | `usageMetadata` (prompt, candidates, thoughts tokens) | `usage` (input, output, cache read/creation) |
+
+Google now documents a newer Interactions API alongside `generateContent`;
+the adapter starts on `generateContent` and keeps that choice local to one
+file. API version (`v1` or `v1beta`) and base URL are settings, so the
+adapter can follow Google's versioning without a release.
+
+**Provider facts verified on Google's and Anthropic's documentation on
+2026-12-21; re-check before building:** model IDs, free-tier availability
+and the request shapes above.
+
+### Data use and the Gemini free tier
+
+The Gemini API free tier costs nothing, but its terms differ from paid use:
+
+- Google may use free-tier prompts and responses to improve its products,
+  and human reviewers may read them. Google asks not to send sensitive,
+  confidential or personal information to the free tier.
+- Apps offered to users in the EEA, Switzerland or the UK must use paid
+  services.
+- Paid use (a Google Cloud project with billing) does not use prompts or
+  responses to improve products; they are kept for a limited time to detect
+  abuse. The same applies with an Anthropic API key.
+
+Customer schemas, SQL and error messages can be confidential, so QueryLab
+enforces this in configuration, not just documentation:
+
+- `assistant.tier: free` allows the assistant **only for the demo account
+  and in non-production environments**. Real workspaces need
+  `tier: paid` (Gemini with billing) or the Anthropic provider.
+- An operator can override this with
+  `assistant.allowFreeTierForCustomers: true`, which is logged at start-up
+  and shown to workspace admins in the notice before they turn the
+  assistant on.
+- The workspace notice names the provider and its data-use terms.
+
+### Schema grounding: tools, not a schema dump
+
+Large databases do not fit in a prompt, and most questions touch a few
+tables. **Ask** runs a small tool loop in the backend (capped at 8 steps):
+
+| Tool | Returns | Backed by |
+| --- | --- | --- |
+| `search_schema(text)` | Matching tables, views, columns and functions | Existing schema search |
+| `describe_table(schema, table)` | Columns, types, keys, indexes, foreign keys, comments | Existing explorer services |
+| `list_schemas()` | Schemas and table counts | Existing catalog |
+| `sample_values(schema, table, column)` | Up to 10 distinct values | Only when the workspace allows sample data |
+| `submit_answer(...)` | Ends the turn with the answer | — |
+
+All tools are **read-only** and run with the requesting user's access, so
+the assistant never sees a table the user cannot. The loop runs in our API,
+next to the encrypted connection credentials, on both providers.
+
+### Safety and privacy
+
+- **Off by default.** A workspace admin turns the assistant on, after the
+  notice above. A separate switch allows sample values (row data); it is off
+  by default, and the deployment can forbid it entirely.
+- **No row data by default:** schema metadata, the user's SQL, error
+  messages and plans only. Query results are never sent.
+- **Prompt injection:** table names, comments and sample values come from
+  customer databases and are treated as data. The assistant has no tool that
+  writes, runs user SQL or reaches the network, so the worst a hostile
+  comment can do is shape suggested text that the user still reviews.
+- **Demo account:** on, with the sample database, under a small shared daily
+  quota (which also keeps it inside the free tier's limits).
+- **Audit:** `assistant.requested` events record the action, connection,
+  provider, model, token counts and outcome, not the prompt text.
+
+### Limits and cost
+
+- **Rate limit:** per user per minute (a new `assistant` limiter, shared
+  through Redis like the others). Gemini's free-tier limits are per Google
+  Cloud project and not published per model for text models; provider
+  `429`s are retried once after the advised delay, then shown as "busy, try
+  again".
+- **Quota:** a per-workspace monthly token budget, warning at 80%, stopping
+  at 100%. Phase 14 plans set it per plan; until then one default applies.
+- **Price per million tokens** (input / output, from the providers' pages on
+  2026-12-21):
+
+  | Model | Price |
+  | --- | --- |
+  | `gemini-3.8-flash`, free tier | $0, with the data-use terms above |
+  | `gemini-3.8-flash`, paid | $0.75 / $3.75 until 2026-12-31, then $1.50 / $7.50 |
+  | `claude-opus-5-5` | $4 / $20 ($0.20 for cached input) |
+
+  A typical request (5,000–15,000 tokens of schema context, about 1,500
+  tokens out) costs well under a cent on paid Gemini Flash and a few cents on
+  Claude Opus 5.5. Usage is recorded per workspace and provider and shown in
+  the admin console.
+- **Kill switch:** with no provider key, or `assistant.enabled: false`, the
+  feature is off and `GET /api/auth/options` reports `assistant: false`.
+
+### Configuration: Helm values
+
+The repository gains a Helm chart, `deploy/helm/querylab` (API and web
+Deployments and Services, optional Ingress, a ConfigMap for settings,
+existing Secrets for credentials, Redis required when the API runs more than
+one replica). The assistant's part of `values.yaml`:
+
+```yaml
+assistant:
+  enabled: false
+  provider: gemini            # gemini | anthropic
+  tier: free                  # free: demo and non-production only; paid: real workspaces
+  allowFreeTierForCustomers: false
+  model: ""                   # empty = provider default (gemini-3.8-flash / claude-opus-5-5)
+  modelPerAction: {}          # e.g. { explain: gemini-3.6-flash }
+  effort: { explain: low, fix: medium, ask: medium, optimize: high }
+  sampleValuesAllowed: false  # ceiling for the workspace switch
+  limits:
+    perUserPerMinute: 10
+    monthlyTokensPerWorkspace: 2000000
+    demoDailyRequests: 200
+  gemini:
+    baseUrl: https://generativelanguage.googleapis.com
+    apiVersion: v1beta
+    apiKey: { existingSecret: querylab-ai, key: gemini-api-key }
+  anthropic:
+    apiKey: { existingSecret: querylab-ai, key: anthropic-api-key }
+    fallbacks: default
+```
+
+The chart renders these as environment variables, which Render and local
+development set directly: `ASSISTANT_ENABLED`, `ASSISTANT_PROVIDER`,
+`ASSISTANT_TIER`, `ASSISTANT_ALLOW_FREE_TIER_FOR_CUSTOMERS`,
+`ASSISTANT_MODEL`, `ASSISTANT_MODEL_<ACTION>`, `ASSISTANT_EFFORT_<ACTION>`,
+`ASSISTANT_SAMPLE_VALUES_ALLOWED`, `ASSISTANT_RATE_LIMIT_PER_MINUTE`,
+`ASSISTANT_MONTHLY_TOKENS`, `ASSISTANT_DEMO_DAILY_REQUESTS`,
+`GEMINI_BASE_URL`, `GEMINI_API_VERSION`, `GEMINI_API_KEY`,
+`ANTHROPIC_API_KEY`, `ANTHROPIC_FALLBACKS`. The API refuses to start if the
+chosen provider has no key while the assistant is enabled, and logs which
+provider, model and tier it uses (never the key).
+
+### Backend
+
+- `services/assistant/` — `provider.rs` (the trait and neutral types),
+  `gemini.rs`, `anthropic.rs`, `actions.rs` (prompts per action),
+  `tools.rs` (the read-only tool loop), `quota.rs`.
+- `handlers/assistant.rs` (SSE endpoints), `database/assistant.rs`.
+- **Migration:** `workspaces.assistant_enabled`,
+  `workspaces.assistant_sample_values`, `assistant_usage` (workspace, user,
+  action, provider, model, input / output / cached / thinking tokens,
+  outcome, created_at).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/assistant/ask` | Question → SQL (SSE stream) |
+| POST | `/api/assistant/explain` | Explain SQL (SSE stream) |
+| POST | `/api/assistant/fix` | Fix a failed statement (SSE stream) |
+| POST | `/api/assistant/optimize` | Plan → suggestions (SSE stream) |
+| GET, PUT | `/api/workspaces/{id}/assistant` | Workspace switches (admins) |
+| GET | `/api/assistant/usage` | The workspace's usage against its budget |
+
+API tokens may call the assistant only with the `query` scope or higher.
+
+### Frontend
+
+- An **Assistant** side panel in the editor: question box, streamed answer,
+  the suggested SQL with **Insert**, **Replace**, **Run** and a diff for
+  Fix; recent questions per tab; which provider answered.
+- **Explain** and **Fix with AI** buttons in the editor toolbar and the
+  error view; **Suggest improvements** in the plan view.
+- Team settings: the two switches with the provider's data-use notice;
+  usage against budget.
+
+### Delivery
+
+| Part | Scope |
+| --- | --- |
+| 17a | Helm chart; provider interface with the **Gemini** and **Anthropic** adapters; settings, tier rules, quotas, usage, audit, kill switch; **Explain** and **Fix** |
+| 17b | **Ask** with the schema tool loop and the editor panel |
+| 17c | **Optimize** from plans; usage per provider in the admin console; quotas tied to Phase 14 plans |
+
+### Testing and evaluation
+
+- **Shared contract tests** run the same cases through both adapters
+  against mocks, so CI needs no keys: the Anthropic adapter against the
+  SDK's mock HTTP client (`test-util` feature), the Gemini adapter against a
+  local HTTP server replaying recorded SSE responses. Cases: text, tool
+  calls and results, `submit_answer` validation, refusals and blocks,
+  `max_tokens`, `429` retry, usage mapping.
+- **Behaviour tests:** tool-loop cap, tools respecting access, tier rules
+  (free tier refused for customer workspaces in production), quotas, the
+  kill switch, demo limits, no row data unless allowed.
+- **Helm:** `helm lint` and `helm template` with each provider in CI, and a
+  check that keys only come from Secrets.
+- **Eval set**, run per provider and model before any tuning, on the sample
+  database: about 100 question → SQL pairs graded by running both queries
+  read-only and comparing results, about 40 broken queries graded on whether
+  the fix runs and returns the intended result, and explanations against a
+  rubric. It runs with real keys, manually, before each prompt or model
+  change; on the free tier it fits the sample database, which holds no
+  confidential data. Paid runs have their cost measured and approved first.
+- Playwright: the panel, Insert and Run, Fix from an error (against the
+  mocks in CI).
+
+### Open decisions
+
+- **Default provider for paying customers:** Gemini with billing, or
+  Claude. The eval results per provider should decide, together with price.
+- **Default monthly budget per workspace**, until Phase 14 plans exist.
+- **Whether EEA, Swiss or UK customers are expected**: they require a paid
+  provider from the start.
 
 ---
 
