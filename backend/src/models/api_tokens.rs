@@ -80,7 +80,8 @@ const QUERY_WRITES: &[(&str, &str)] = &[
 /// without the `/api` prefix; `None` when no route matched).
 pub fn token_allows(scope: TokenScope, method: &Method, route: Option<&str>) -> bool {
     let route = route.map(|r| r.strip_prefix("/api").unwrap_or(r));
-    if route.is_some_and(|r| NEVER.contains(&r)) {
+    // The admin console is for interactive sessions only.
+    if route.is_some_and(|r| NEVER.contains(&r) || r.starts_with("/admin/")) {
         return false;
     }
     let read = *method == Method::GET || *method == Method::HEAD;

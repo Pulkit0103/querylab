@@ -82,7 +82,8 @@ pub async fn find_live(db: &PgPool, token_hash: &[u8]) -> Result<Option<TokenOwn
     sqlx::query_as(
         "SELECT t.id AS token_id, t.scope, t.last_used_at, u.id AS user_id, u.email, u.display_name, u.is_demo \
          FROM api_tokens t JOIN users u ON u.id = t.user_id \
-         WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now())",
+         WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now()) \
+         AND u.suspended_at IS NULL",
     )
     .bind(token_hash)
     .fetch_optional(db)

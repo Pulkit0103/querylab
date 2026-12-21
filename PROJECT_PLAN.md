@@ -46,6 +46,7 @@ and pull request, and CI must pass before merging.
    - [Phase 12: Charts & Dashboards](#phase-12--charts--dashboards)
    - [Phase 13: Sharing & Scheduled Queries](#phase-13--sharing--scheduled-queries)
    - [Phase 15: API Access](#phase-15--api-access)
+   - [Phase 16: Admin Console](#phase-16--admin-console)
 5. [Target navigation](#target-navigation)
 6. [Cross-cutting testing strategy](#cross-cutting-testing-strategy)
 7. [Deployment considerations](#deployment-considerations)
@@ -1120,7 +1121,7 @@ and rely on. Phases are delivered in order; each builds on the previous.
 | 13 | Sharing & scheduled queries | ✅ | Expiring read-only snapshot links for query results and dashboards (13a); scheduled queries with Slack and webhook delivery and alert conditions (13b) |
 | 14 | Plans, usage limits & billing | ☐ | Free / Pro / Team plans per workspace, metered usage (connections, members, executions), Stripe Checkout, customer portal and webhooks, plan enforcement and a billing page. Needs Stripe keys. |
 | 15 | API & integrations | ✅ | Scoped personal API tokens, an OpenAPI description of the API, Slack and webhook delivery through schedules (13b) |
-| 16 | Admin console & enterprise | ☐ | Platform admin (users, workspaces, usage, suspension), SSO with OIDC (Google, Microsoft), retention policies, audit export to storage |
+| 16 | Admin console & enterprise | ◐ | ✅ platform admin console (usage, users, workspaces, suspension). Pending: SSO with OIDC (needs Google/Microsoft OAuth client credentials) and audit export to storage |
 
 **Scope note:** the scope rules above exclude AI features. A natural-language
 SQL assistant (explain, fix and write queries) would be a separate phase and
@@ -1368,6 +1369,49 @@ queries.
   last use; the demo refused; every OpenAPI operation routed.
 - Playwright: create a token in Settings, call the API with it from a
   cookie-less client, see the read scope refuse a write, revoke it.
+
+---
+
+## Phase 16 — Admin Console
+
+**Goal:** the people who run QueryLab see how it is used and can stop abuse.
+**Status:** ◐ the admin console is delivered; SSO waits for OAuth client
+credentials, audit export to storage for a bucket.
+
+- **Platform admins** (`users.is_platform_admin`) are set by an operator in
+  the database, like demo accounts. To everyone else the admin routes answer
+  like unknown routes (404) and the page is not in the navigation. API tokens
+  never reach them, whatever their scope.
+- **Overview:** users (new in 7 days), active users (sessions seen in 7 and
+  30 days), suspended accounts, workspaces (team), connections, queries in
+  24 hours and 7 days, failed queries, saved queries, dashboards, active
+  schedules, share links and API tokens.
+- **Users:** search by email or name (matched literally, no wildcards), last
+  activity, workspaces, queries in 30 days, 2FA, demo and admin markers;
+  **suspend** (with a reason) and **reinstate**.
+- **Suspension** ends the account's sessions at once; sign-in is refused
+  (after the correct password only, so it does not reveal accounts), API
+  tokens and the demo sign-in stop working, password reset is not issued and
+  schedules owned by the account fail until it is reinstated. Admins cannot
+  suspend themselves or another admin, so nobody is locked out from inside.
+  Both actions are audited.
+- **Workspaces:** search by name, owner, members, connections, dashboards.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/admin/overview` | Usage numbers |
+| GET | `/api/admin/users?q=&offset=` | Accounts (50 per page) |
+| POST | `/api/admin/users/{id}/suspend`, `/reinstate` | Suspend (with a reason) or reinstate |
+| GET | `/api/admin/workspaces?q=&offset=` | Workspaces (50 per page) |
+
+**Tests**
+- `tests/admin_api.rs`: hidden (404) from non-admins and from admin tokens;
+  overview numbers; search including literal `%`; suspension ending sessions
+  and tokens and refusing sign-in only after the right password; reinstating;
+  no self- or admin-suspension; audit events.
+- Playwright: ordinary accounts see no Admin entry and get "Not available";
+  an admin (created by CI) suspends an account in the UI, sees its session
+  end and sign-in refused, and reinstates it.
 
 ---
 

@@ -2,6 +2,7 @@
 //! map results to HTTP responses. No business logic lives here.
 
 pub mod account;
+pub mod admin;
 pub mod api_tokens;
 pub mod audit;
 pub mod auth;

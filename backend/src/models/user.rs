@@ -12,6 +12,9 @@ pub struct UserRecord {
     pub totp_enabled_at: Option<DateTime<Utc>>,
     /// Shared demo account (see `services::demo`).
     pub is_demo: bool,
+    /// Runs the service: sees the admin console.
+    pub is_platform_admin: bool,
+    pub suspended_at: Option<DateTime<Utc>>,
 }
 
 /// Public user representation (no password hash).
@@ -25,6 +28,9 @@ pub struct UserResponse {
     /// The shared demo account: the UI explains its limits.
     #[serde(default)]
     pub demo: bool,
+    /// Shows the admin console.
+    #[serde(default)]
+    pub platform_admin: bool,
 }
 
 impl From<&UserRecord> for UserResponse {
@@ -36,6 +42,7 @@ impl From<&UserRecord> for UserResponse {
             created_at: u.created_at,
             two_factor_enabled: u.totp_enabled_at.is_some(),
             demo: u.is_demo,
+            platform_admin: u.is_platform_admin,
         }
     }
 }

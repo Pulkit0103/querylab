@@ -323,7 +323,7 @@ impl<'a> AccountService<'a> {
             let _ = verify_password(Zeroizing::new(String::new()), dummy_hash().to_string()).await;
             return Ok(());
         };
-        if user.is_demo {
+        if user.is_demo || user.suspended_at.is_some() {
             // The shared demo account's password is fixed; answer as usual.
             tracing::info!(user_id = %user.id, "password reset refused for the demo account");
             return Ok(());

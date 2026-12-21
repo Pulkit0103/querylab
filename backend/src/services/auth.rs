@@ -71,6 +71,14 @@ pub enum LoginOutcome {
     },
 }
 
+/// Refusal for a suspended account.
+pub fn suspended() -> AppError {
+    AppError::Forbidden(
+        "This account is suspended. Contact the QueryLab administrators if you think this is a mistake."
+            .into(),
+    )
+}
+
 pub fn generate_token() -> Zeroizing<String> {
     use argon2::password_hash::rand_core::RngCore;
     let mut bytes = Zeroizing::new([0u8; 32]);
@@ -254,6 +262,16 @@ impl<'a> AuthService<'a> {
             .await;
             return Err(AppError::InvalidCredentials);
         }
+        // Only after the right password, so suspension does not reveal accounts.
+        if user.suspended_at.is_some() {
+            audit::record(
+                db,
+                AuditEvent::new(Some(user.id), "auth.login_failed")
+                    .detail(json!({ "reason": "suspended" })),
+            )
+            .await;
+            return Err(suspended());
+        }
         if user.totp_enabled_at.is_some() {
             let challenge = generate_token();
             let ua = user_agent.map(|s| s.chars().take(255).collect::<String>());
@@ -300,6 +318,9 @@ impl<'a> AuthService<'a> {
         let user = users::find_by_id(db, user_id)
             .await?
             .ok_or(AppError::Unauthorized)?;
+        if user.suspended_at.is_some() {
+            return Err(suspended());
+        }
         let session = self
             .issue_session(user.id, user_agent, user.is_demo)
             .await?;

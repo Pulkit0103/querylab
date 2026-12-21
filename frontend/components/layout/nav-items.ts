@@ -14,6 +14,7 @@ import {
   ScrollText,
   Users,
   Settings,
+  ShieldHalf,
   SquareTerminal,
   Table2,
   type LucideIcon,
@@ -23,6 +24,8 @@ export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
+  /** Shown to platform admins only. */
+  adminOnly?: boolean;
 }
 
 export const navItems: NavItem[] = [
@@ -43,4 +46,5 @@ export const navItems: NavItem[] = [
   { href: "/team", label: "Team Workspace", icon: Users },
   { href: "/audit", label: "Audit Logs", icon: ScrollText },
   { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/admin", label: "Admin", icon: ShieldHalf, adminOnly: true },
 ];
