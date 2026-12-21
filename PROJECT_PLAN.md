@@ -9,8 +9,11 @@ and pull request, and CI must pass before merging.
 **Scope rules**
 
 - PostgreSQL is the only supported database engine for now.
-- No AI-powered features: no LLM integrations, no assistants, and no
-  natural-language SQL generation.
+- AI features only through the SQL assistant (Phase 17): turned on per
+  workspace by an admin, it suggests SQL and explanations but never runs
+  anything by itself, sends schema metadata and the user's own SQL to the
+  model but no row data unless the workspace allows it, and works only
+  through the user's own access.
 - Existing behaviour is preserved. New features extend the current
   architecture (routes → handlers → services → repositories, a typed API
   client, and Zustand stores) and do not replace it.
@@ -47,6 +50,7 @@ and pull request, and CI must pass before merging.
    - [Phase 13: Sharing & Scheduled Queries](#phase-13--sharing--scheduled-queries)
    - [Phase 15: API Access](#phase-15--api-access)
    - [Phase 16: Admin Console](#phase-16--admin-console)
+   - [Phase 17: AI SQL Assistant (plan)](#phase-17--ai-sql-assistant)
 5. [Target navigation](#target-navigation)
 6. [Cross-cutting testing strategy](#cross-cutting-testing-strategy)
 7. [Deployment considerations](#deployment-considerations)
@@ -1123,9 +1127,7 @@ and rely on. Phases are delivered in order; each builds on the previous.
 | 15 | API & integrations | ✅ | Scoped personal API tokens, an OpenAPI description of the API, Slack and webhook delivery through schedules (13b) |
 | 16 | Admin console & enterprise | ◐ | ✅ platform admin console (usage, users, workspaces, suspension). Pending: SSO with OIDC (needs Google/Microsoft OAuth client credentials) and audit export to storage |
 
-**Scope note:** the scope rules above exclude AI features. A natural-language
-SQL assistant (explain, fix and write queries) would be a separate phase and
-needs that rule changed first.
+| 17 | AI SQL assistant | ☐ | Explain and fix queries, write SQL from a question grounded in the database's schema, suggest plan improvements; opt-in per workspace, never runs SQL by itself. Needs an Anthropic API key. |
 
 ---
 
@@ -1412,6 +1414,162 @@ credentials, audit export to storage for a bucket.
 - Playwright: ordinary accounts see no Admin entry and get "Not available";
   an admin (created by CI) suspends an account in the UI, sees its session
   end and sign-in refused, and reinstates it.
+
+---
+
+## Phase 17 — AI SQL Assistant
+
+**Goal:** help people write, understand and fix SQL against their own
+databases, without giving up the safety rules the rest of QueryLab keeps.
+**Status:** ☐ planned. Needs an Anthropic API key in production.
+
+### What users get
+
+| Action | Where | Input sent to the model | Output |
+| --- | --- | --- | --- |
+| **Ask** — write SQL from a question | Editor side panel, `Ctrl+I` | The question, the active connection's schema (looked up through tools, below), the editor's SQL if any | A query, an explanation and its assumptions; **Insert** or **Run** (never automatic) |
+| **Explain** a query | Editor selection, saved queries | The SQL and the schema of the tables it names | A plain-language explanation, step by step for complex queries |
+| **Fix** a failed query | Error message in Results / Messages | The SQL, the error (SQLSTATE, message, position, hint) and the schema of the tables involved | A corrected query and what was wrong, shown as a diff |
+| **Optimize** | Execution Plan tab | The SQL, the plan (EXPLAIN or EXPLAIN ANALYZE output already shown to the user) and the indexes of the tables involved | Suggested rewrites and indexes, each with why; DDL is shown, never applied |
+
+Every suggestion lands in the editor as text. Running it goes through the
+normal execution path, so read-only connections, members' read-only access,
+production guardrails, timeouts and the audit log all still apply. Statements
+that change data or schema are labelled as such before **Run**.
+
+### Model and API
+
+- **Provider:** Claude through the official Rust SDK (`anthropic` crate),
+  called only by the backend. The API key never reaches the browser.
+- **Model:** `claude-opus-5-5` for every action to start with, effort set
+  explicitly per action (`low` for Explain, `medium` for Fix and Ask,
+  `high` for Optimize). A cheaper model or a lower effort is a decision for
+  later, made per action only when the eval (below) shows quality holds.
+- **Structured outputs** (`output_config.format`) for the JSON the UI needs:
+  `{sql, explanation, assumptions[], warnings[], changes_data}`.
+- **Streaming** to the browser (server-sent events), so the explanation
+  appears as it is written.
+- **Refusals:** check `stop_reason` before reading content. Server-side
+  fallbacks are on by default (`fallbacks: "default"` with the
+  `server-side-fallback-2026-07-01` beta); a refusal the chain does not
+  recover from is shown as a polite message, not an error.
+- **Prompt caching:** a frozen system prompt and tool list first, then the
+  conversation, so repeated questions reuse the cached prefix; check
+  `usage.cache_read_input_tokens` in tests and metrics.
+
+### Schema grounding: tools, not a schema dump
+
+Large databases do not fit in a prompt, and most questions touch a few
+tables. **Ask** therefore runs a small tool loop in the backend (the Rust
+SDK has no tool-runner helper, so the loop is ours, capped at 8 steps):
+
+| Tool | Returns | Backed by |
+| --- | --- | --- |
+| `search_schema(text)` | Matching tables, views, columns and functions | Existing schema search |
+| `describe_table(schema, table)` | Columns, types, keys, indexes, foreign keys, comments | Existing explorer services |
+| `list_schemas()` | Schemas and table counts | Existing catalog |
+| `sample_values(schema, table, column)` | Up to 10 distinct values | Only when the workspace allows sample data |
+
+All tools are **read-only** and run with the requesting user's access, so
+the assistant can never see a table the user cannot. Tool definitions use
+`strict: true` and are validated before running.
+
+Why the Messages API with our own loop rather than Managed Agents: the tools
+must run inside our API, next to the user's encrypted connection credentials,
+with their access; replies are interactive and short; and some customers
+will need zero data retention, which Managed Agents does not offer.
+
+### Safety and privacy
+
+- **Off by default.** A workspace admin turns the assistant on, after a
+  notice saying what is sent to Anthropic. A separate switch allows sample
+  values (row data); it is off by default.
+- **No row data by default:** schema metadata, the user's SQL, error
+  messages and plans only. Query results are never sent.
+- **Prompt injection:** table names, comments and sample values come from
+  customer databases and are treated as data. The assistant has no tool that
+  writes, executes user SQL or reaches the network, so the worst a hostile
+  comment can do is shape suggested text that the user still reviews.
+- **Demo account:** on, with the sample database, under a small shared daily
+  quota.
+- **Audit:** `assistant.requested` events record the action, connection,
+  model, token counts and outcome, not the prompt text.
+
+### Limits and cost
+
+- **Rate limit:** per user per minute (a new `assistant` limiter, shared
+  through Redis like the others).
+- **Quota:** a per-workspace monthly token budget with a soft warning at 80%
+  and a hard stop at 100%. Phase 14 plans set the budget per plan; until
+  then one configurable default applies.
+- **Rough cost:** Claude Opus 5.5 costs $4 per million input tokens and $20
+  per million output tokens ($0.20 per million for cached input). A typical
+  request with 5,000–15,000 tokens of schema context and about 1,500 tokens
+  of output is a few US cents. Usage per workspace is recorded and shown in
+  the admin console.
+- **Kill switch:** without `ANTHROPIC_API_KEY` the feature is off, and
+  `GET /api/auth/options` reports `assistant: false` so the UI hides it.
+
+### Backend
+
+- `services/assistant.rs` (actions, tool loop, quotas), `handlers/assistant.rs`
+  (SSE endpoints), `database/assistant.rs` (usage, settings).
+- **Migration:** `workspaces.assistant_enabled`,
+  `workspaces.assistant_sample_values`, `assistant_usage` (workspace, user,
+  action, model, input, output and cache tokens, outcome, created_at).
+- **Configuration:** `ANTHROPIC_API_KEY`, `ASSISTANT_MONTHLY_TOKENS`
+  (default budget), `ASSISTANT_RATE_LIMIT_PER_MINUTE`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/assistant/ask` | Question → SQL (SSE stream) |
+| POST | `/api/assistant/explain` | Explain SQL (SSE stream) |
+| POST | `/api/assistant/fix` | Fix a failed statement (SSE stream) |
+| POST | `/api/assistant/optimize` | Plan → suggestions (SSE stream) |
+| GET, PUT | `/api/workspaces/{id}/assistant` | Workspace switches (admins) |
+| GET | `/api/assistant/usage` | The workspace's usage against its budget |
+
+API tokens may call the assistant only with the `query` scope or higher.
+
+### Frontend
+
+- An **Assistant** side panel in the editor: question box, streamed answer,
+  the suggested SQL with **Insert**, **Replace**, **Run** and a diff for
+  Fix; recent questions per tab.
+- **Explain** and **Fix with AI** buttons in the editor toolbar and the
+  error view; **Suggest improvements** in the plan view.
+- Team settings: the two switches, with the notice; usage against budget.
+
+### Delivery
+
+| Part | Scope |
+| --- | --- |
+| 17a | Foundation: client, settings, quotas, usage, audit, kill switch; **Explain** and **Fix** (single requests, no tools) |
+| 17b | **Ask** with the schema tool loop and the editor panel |
+| 17c | **Optimize** from plans; usage in the admin console; quotas tied to Phase 14 plans |
+
+### Testing and evaluation
+
+- **Unit and integration tests** use the SDK's mock HTTP client
+  (`anthropic` `test-util` feature), so CI needs no API key: tool loop
+  limits, tools respecting access, quotas, refusals, the kill switch, demo
+  limits, and no row data sent unless allowed.
+- **Eval set** before any tuning, on the sample database: about 100
+  question → SQL pairs graded by running both queries read-only and
+  comparing results, about 40 broken queries graded on whether the fix
+  runs and returns the intended result, and explanations graded against a
+  rubric. It runs with a real key, manually and before each prompt or model
+  change, not in CI, and its cost is measured and approved before it runs.
+- Playwright: the panel, Insert and Run, Fix from an error (against the
+  mock in CI).
+
+### Open decisions
+
+- **Model per action:** start on Claude Opus 5.5 everywhere; consider a
+  cheaper model for Explain only if the eval shows it holds.
+- **Default monthly budget per workspace**, until Phase 14 plans exist.
+- **Retention:** whether customers need zero data retention on the API
+  account, which would also rule out Managed Agents later.
 
 ---
 
