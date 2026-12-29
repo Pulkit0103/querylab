@@ -11,6 +11,9 @@ use super::{optional, parse_or, ConfigError, Environment};
 pub const DEFAULT_GEMINI_MODEL: &str = "gemini-3.8-flash";
 pub const DEFAULT_ANTHROPIC_MODEL: &str = "claude-opus-5-5";
 pub const DEFAULT_GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com";
+/// Answers when the main Gemini model is overloaded or slow; a lighter model
+/// keeps capacity when the larger ones run out (common on the free tier).
+pub const DEFAULT_GEMINI_FALLBACK_MODEL: &str = "gemini-3.5-flash-lite";
 
 /// A secret that never appears in `Debug` output or logs.
 #[derive(Clone, PartialEq, Eq)]
@@ -49,6 +52,15 @@ impl AssistantProvider {
         match self {
             AssistantProvider::Gemini => DEFAULT_GEMINI_MODEL,
             AssistantProvider::Anthropic => DEFAULT_ANTHROPIC_MODEL,
+        }
+    }
+
+    /// The Anthropic API has no default: moving to another model is an
+    /// operator's choice there.
+    fn default_fallback_model(self) -> Option<&'static str> {
+        match self {
+            AssistantProvider::Gemini => Some(DEFAULT_GEMINI_FALLBACK_MODEL),
+            AssistantProvider::Anthropic => None,
         }
     }
 }
@@ -171,8 +183,12 @@ pub struct AssistantConfig {
     pub monthly_tokens: i64,
     /// Requests per UTC day, shared by every demo account.
     pub demo_daily_requests: i64,
-    /// Upper bound for one provider call.
+    /// Upper bound for one assistant request, every provider call included.
+    /// Kept below the API's request timeout (see `Config::from_env`).
     pub timeout: Duration,
+    /// Model to answer with when the action's model is overloaded, rate
+    /// limited or too slow. `None` retries the same model.
+    pub fallback_model: Option<String>,
     pub max_output_tokens: u32,
     pub gemini_base_url: String,
     pub gemini_api_version: String,
@@ -201,7 +217,8 @@ impl AssistantConfig {
             rate_limit_per_minute: 10,
             monthly_tokens: 2_000_000,
             demo_daily_requests: 200,
-            timeout: Duration::from_secs(60),
+            timeout: Duration::from_secs(45),
+            fallback_model: None,
             max_output_tokens: 4096,
             gemini_base_url: DEFAULT_GEMINI_BASE_URL.into(),
             gemini_api_version: "v1beta".into(),
@@ -258,6 +275,7 @@ impl AssistantConfig {
             actions.push(ActionSettings { model, effort });
         }
         let actions: [ActionSettings; 4] = actions.try_into().expect("four actions");
+        let fallback_model = fallback_model(provider, optional("ASSISTANT_FALLBACK_MODEL"))?;
 
         let gemini_base_url = optional("GEMINI_BASE_URL")
             .unwrap_or_else(|| DEFAULT_GEMINI_BASE_URL.into())
@@ -297,7 +315,8 @@ impl AssistantConfig {
             rate_limit_per_minute: parse_or("ASSISTANT_RATE_LIMIT_PER_MINUTE", 10)?,
             monthly_tokens: parse_or("ASSISTANT_MONTHLY_TOKENS", 2_000_000)?,
             demo_daily_requests: parse_or("ASSISTANT_DEMO_DAILY_REQUESTS", 200)?,
-            timeout: Duration::from_secs(parse_or::<u64>("ASSISTANT_TIMEOUT_SECS", 60)?.max(5)),
+            timeout: Duration::from_secs(parse_or::<u64>("ASSISTANT_TIMEOUT_SECS", 45)?.max(5)),
+            fallback_model,
             max_output_tokens: parse_or::<u32>("ASSISTANT_MAX_OUTPUT_TOKENS", 4096)?
                 .clamp(256, 32_000),
             gemini_base_url,
@@ -394,10 +413,12 @@ impl AssistantConfig {
     /// One line for the start-up log (never a key).
     pub fn describe(&self) -> String {
         format!(
-            "provider={} tier={} model={} free_tier_for_customers={}",
+            "provider={} tier={} model={} fallback={} timeout={}s free_tier_for_customers={}",
             self.provider.as_str(),
             self.tier.as_str(),
             self.action(AssistantAction::Explain).model,
+            self.fallback_model.as_deref().unwrap_or("none"),
+            self.timeout.as_secs(),
             self.allow_free_tier_for_customers
         )
     }
@@ -429,9 +450,46 @@ fn validate_model(model: &str) -> Result<(), ConfigError> {
     }
 }
 
+/// `ASSISTANT_FALLBACK_MODEL`: a model id, `none`/`off`, or unset for the
+/// provider's default.
+fn fallback_model(
+    provider: AssistantProvider,
+    raw: Option<String>,
+) -> Result<Option<String>, ConfigError> {
+    let model = match raw {
+        Some(raw) if matches!(raw.to_ascii_lowercase().as_str(), "none" | "off") => None,
+        Some(model) => Some(model),
+        None => provider.default_fallback_model().map(String::from),
+    };
+    if let Some(model) = &model {
+        validate_model(model)?;
+    }
+    Ok(model)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fallback_model_defaults_per_provider() {
+        let gemini = AssistantProvider::Gemini;
+        let anthropic = AssistantProvider::Anthropic;
+        assert_eq!(
+            fallback_model(gemini, None).unwrap().as_deref(),
+            Some(DEFAULT_GEMINI_FALLBACK_MODEL)
+        );
+        assert_eq!(fallback_model(anthropic, None).unwrap(), None);
+        assert_eq!(fallback_model(gemini, Some("none".into())).unwrap(), None);
+        assert_eq!(fallback_model(gemini, Some("OFF".into())).unwrap(), None);
+        assert_eq!(
+            fallback_model(anthropic, Some("claude-sonnet-5-5".into()))
+                .unwrap()
+                .as_deref(),
+            Some("claude-sonnet-5-5")
+        );
+        assert!(fallback_model(gemini, Some("../x".into())).is_err());
+    }
 
     #[test]
     fn free_tier_is_limited_to_demo_and_non_production() {

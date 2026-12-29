@@ -30,6 +30,9 @@ data:
   {{- with $a.model }}
   ASSISTANT_MODEL: {{ . | quote }}
   {{- end }}
+  {{- with $a.fallbackModel }}
+  ASSISTANT_FALLBACK_MODEL: {{ . | quote }}
+  {{- end }}
   {{- range $action, $model := $a.modelPerAction }}
   ASSISTANT_MODEL_{{ upper $action }}: {{ $model | quote }}
   {{- end }}

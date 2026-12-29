@@ -101,13 +101,17 @@ assistant:
   allowFreeTierForCustomers: false
   model: ""                   # empty = provider default (gemini-3.8-flash / claude-opus-5-5)
   modelPerAction: {}          # e.g. { explain: gemini-3.6-flash }
+  # Answers when the main model is overloaded or slow. Empty = provider
+  # default (gemini-3.5-flash-lite for Gemini, none for Anthropic); "none"
+  # turns it off.
+  fallbackModel: ""
   effort: {}                  # e.g. { explain: low, fix: medium }; defaults per action
   sampleValuesAllowed: false  # ceiling for the per-workspace switch
   limits:
     perUserPerMinute: 10
     monthlyTokensPerWorkspace: 2000000
     demoDailyRequests: 200
-  timeoutSeconds: 60
+  timeoutSeconds: 45          # the whole request, schema lookup included
   maxOutputTokens: 4096
   gemini:
     baseUrl: https://generativelanguage.googleapis.com

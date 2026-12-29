@@ -220,7 +220,12 @@ impl Config {
         let query_max_rows: usize = parse_or("QUERY_MAX_ROWS", 10_000)?;
         let allow_private_networks: bool = parse_or("ALLOW_PRIVATE_NETWORKS", false)?;
         let email = load_email(&environment)?;
-        let assistant = AssistantConfig::from_env(&environment)?;
+        let mut assistant = AssistantConfig::from_env(&environment)?;
+        // Like queries, an assistant request must end before the HTTP request.
+        assistant.timeout = assistant
+            .timeout
+            .min(request_timeout.saturating_sub(Duration::from_secs(5)))
+            .max(Duration::from_secs(5));
         let metrics_token = optional("METRICS_TOKEN");
         if metrics_token.as_ref().is_some_and(|t| t.len() < 16) {
             return Err(ConfigError::Invalid {

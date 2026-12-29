@@ -15,6 +15,8 @@ pub mod provider;
 
 use std::{sync::Arc, time::Duration};
 
+use tokio::time::Instant;
+
 use serde_json::json;
 use uuid::Uuid;
 
@@ -43,6 +45,10 @@ use provider::{Finish, Provider, ProviderError, ToolResult, Turn, TurnRequest, U
 
 /// The longest wait for a provider's advised retry delay.
 const MAX_RETRY_WAIT: Duration = Duration::from_secs(10);
+/// Less time than this left is not worth another provider call.
+const MIN_ATTEMPT: Duration = Duration::from_secs(3);
+/// Time always kept for the fallback model while it is still available.
+const FALLBACK_RESERVE: Duration = Duration::from_secs(5);
 
 pub struct AssistantService<'a> {
     state: &'a AppState,
@@ -98,6 +104,7 @@ impl<'a> AssistantService<'a> {
         user: &AuthUser,
         req: &ExplainRequest,
     ) -> AppResult<AssistantReply> {
+        let deadline = self.deadline();
         let (provider, workspace_id) = self.admit(user, req.connection_id).await?;
         let catalog = self.catalog(user, req.connection_id).await?;
         let context = actions::schema_context(&catalog, &req.sql, false);
@@ -107,9 +114,9 @@ impl<'a> AssistantService<'a> {
                 user,
                 &provider,
                 AssistantAction::Explain,
-                workspace_id,
-                req.connection_id,
+                (workspace_id, req.connection_id),
                 message,
+                deadline,
             )
             .await?;
         // Explain suggests no SQL; the flag describes the explained statement.
@@ -120,6 +127,7 @@ impl<'a> AssistantService<'a> {
     }
 
     pub async fn fix(&self, user: &AuthUser, req: &FixRequest) -> AppResult<AssistantReply> {
+        let deadline = self.deadline();
         let (provider, workspace_id) = self.admit(user, req.connection_id).await?;
         let catalog = self.catalog(user, req.connection_id).await?;
         let context =
@@ -130,9 +138,9 @@ impl<'a> AssistantService<'a> {
                 user,
                 &provider,
                 AssistantAction::Fix,
-                workspace_id,
-                req.connection_id,
+                (workspace_id, req.connection_id),
                 message,
+                deadline,
             )
             .await?;
         reply.answer.changes_data =
@@ -198,17 +206,22 @@ impl<'a> AssistantService<'a> {
             .await
     }
 
+    /// When the whole request, schema lookup included, has to be answered.
+    fn deadline(&self) -> Instant {
+        Instant::now() + self.state.config.assistant.timeout
+    }
+
     /// Calls the model, then records usage and the audit event.
     async fn run(
         &self,
         user: &AuthUser,
         provider: &Provider,
         action: AssistantAction,
-        workspace_id: Uuid,
-        connection_id: Uuid,
+        (workspace_id, connection_id): (Uuid, Uuid),
         message: String,
+        deadline: Instant,
     ) -> AppResult<AssistantReply> {
-        let run = self.ask_model(provider, action, &message).await;
+        let run = self.ask_model(provider, action, &message, deadline).await;
         let provider_id = provider.id().as_str();
         let row = UsageRow {
             workspace_id,
@@ -262,12 +275,13 @@ impl<'a> AssistantService<'a> {
         provider: &Provider,
         action: AssistantAction,
         message: &str,
+        deadline: Instant,
     ) -> ModelRun {
         let config = &self.state.config.assistant;
         let settings = config.action(action);
         let tools = [actions::submit_answer_tool()];
         let system = actions::system_prompt(action);
-        let request = TurnRequest {
+        let mut request = TurnRequest {
             system: &system,
             tools: &tools,
             model: &settings.model,
@@ -275,6 +289,7 @@ impl<'a> AssistantService<'a> {
             max_output_tokens: config.max_output_tokens,
             require_tool: Some(actions::SUBMIT_ANSWER),
         };
+        let fallback = config.fallback_model.as_deref();
         let mut conversation = provider.start(message);
         let mut run = ModelRun {
             result: Err(incomplete()),
@@ -283,7 +298,15 @@ impl<'a> AssistantService<'a> {
             model: settings.model.clone(),
         };
         for attempt in 0..2 {
-            let turn = match turn_with_retry(provider, &mut conversation, &request).await {
+            let turn = match turn_with_retry(
+                provider,
+                &mut conversation,
+                &mut request,
+                fallback,
+                deadline,
+            )
+            .await
+            {
                 Ok(turn) => turn,
                 Err(err) => {
                     run.result = Err(provider_failure(&err));
@@ -422,29 +445,76 @@ impl<'a> AssistantService<'a> {
     }
 }
 
-/// One turn; a transient failure is retried once, after the provider's
-/// advised delay when it is short.
-async fn turn_with_retry(
+/// One turn, finished by `deadline`.
+///
+/// A transient failure (overloaded, rate limited, too slow) moves to the
+/// fallback model at once when there is one, and the request keeps using it.
+/// Without one, the same model is retried once after the provider's advised
+/// delay, when that delay is short. While a fallback is still available, the
+/// first call may use at most two thirds of the time left, and always leaves
+/// [`FALLBACK_RESERVE`], so a model that hangs still leaves the fallback time
+/// to answer.
+async fn turn_with_retry<'a>(
     provider: &Provider,
     conversation: &mut provider::Conversation,
-    request: &TurnRequest<'_>,
+    request: &mut TurnRequest<'a>,
+    fallback: Option<&'a str>,
+    deadline: Instant,
 ) -> Result<Turn, ProviderError> {
-    match provider.turn(conversation, request).await {
-        Err(err) if err.is_transient() => {
+    let fallback = fallback.filter(|model| *model != request.model);
+    let left = deadline.saturating_duration_since(Instant::now());
+    let first = if fallback.is_some() {
+        (left * 2 / 3).min(left.saturating_sub(FALLBACK_RESERVE))
+    } else {
+        left
+    };
+    let err = match timed(provider.turn(conversation, request), first).await {
+        Err(err) if err.is_transient() => err,
+        other => return other,
+    };
+    match fallback {
+        Some(model) => {
+            tracing::warn!(
+                error = %err,
+                from = request.model,
+                to = model,
+                "assistant model unavailable, answering with the fallback model"
+            );
+            request.model = model;
+        }
+        None => {
             let wait = match &err {
                 ProviderError::RateLimited {
                     retry_after: Some(delay),
                 } => *delay,
                 _ => Duration::from_secs(1),
             };
-            if wait > MAX_RETRY_WAIT {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if wait > MAX_RETRY_WAIT || wait + MIN_ATTEMPT > left {
                 return Err(err);
             }
             tokio::time::sleep(wait).await;
-            provider.turn(conversation, request).await
         }
-        other => other,
     }
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left < MIN_ATTEMPT {
+        return Err(err);
+    }
+    timed(provider.turn(conversation, request), left).await
+}
+
+/// A provider call cut off after `budget`. Both adapters change the
+/// conversation only once a reply has arrived, so cancelling is safe.
+async fn timed(
+    call: impl std::future::Future<Output = Result<Turn, ProviderError>>,
+    budget: Duration,
+) -> Result<Turn, ProviderError> {
+    if budget.is_zero() {
+        return Err(ProviderError::Unavailable("request timed out".into()));
+    }
+    tokio::time::timeout(budget, call)
+        .await
+        .unwrap_or_else(|_| Err(ProviderError::Unavailable("request timed out".into())))
 }
 
 /// The checked answer from a turn's `submit_answer` call.
@@ -578,5 +648,136 @@ mod tests {
         let err = provider_failure(&ProviderError::Rejected("HTTP 401: key AIza...".into()));
         assert!(!err.to_string().contains("AIza"));
         assert_eq!(err.code(), "assistant_unavailable");
+    }
+
+    mod deadlines {
+        use std::sync::Mutex;
+
+        use axum::{extract::Path, http::StatusCode, routing::post, Json, Router};
+        use serde_json::{json, Value};
+
+        use super::super::*;
+        use crate::config::assistant::{AssistantProvider, Effort, Secret};
+        use crate::config::AssistantConfig;
+
+        const MAIN: &str = "gemini-3.8-flash";
+        const LITE: &str = "gemini-3.5-flash-lite";
+
+        type Calls = Arc<Mutex<Vec<String>>>;
+
+        /// A Gemini stand-in: `MAIN` hangs or is overloaded, other models answer.
+        async fn gemini(main_hangs: bool) -> (Provider, Calls) {
+            let calls: Calls = Arc::default();
+            let seen = calls.clone();
+            let app = Router::new().route(
+                "/v1beta/models/{call}",
+                post(move |Path(call): Path<String>| {
+                    let seen = seen.clone();
+                    async move {
+                        let model = call.trim_end_matches(":generateContent").to_string();
+                        seen.lock().unwrap().push(model.clone());
+                        if model == MAIN {
+                            if main_hangs {
+                                tokio::time::sleep(Duration::from_secs(120)).await;
+                            }
+                            return (
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                Json(json!({ "error": { "message": "high demand" } })),
+                            );
+                        }
+                        let reply: Value = json!({
+                            "candidates": [{ "content": { "role": "model", "parts": [
+                                { "functionCall": { "name": "submit_answer", "args": {} } }
+                            ]}, "finishReason": "STOP" }],
+                            "modelVersion": model
+                        });
+                        (StatusCode::OK, Json(reply))
+                    }
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let mut config = AssistantConfig::disabled();
+            config.enabled = true;
+            config.provider = AssistantProvider::Gemini;
+            config.gemini_base_url = format!("http://{addr}");
+            config.gemini_api_key = Some(Secret::new("test-key"));
+            (Provider::from_config(&config).unwrap().unwrap(), calls)
+        }
+
+        fn request() -> TurnRequest<'static> {
+            TurnRequest {
+                system: "You explain SQL.",
+                tools: &[],
+                model: MAIN,
+                effort: Effort::Low,
+                max_output_tokens: 256,
+                require_tool: None,
+            }
+        }
+
+        async fn ask(
+            provider: &Provider,
+            fallback: Option<&'static str>,
+            limit: Duration,
+        ) -> (Result<Turn, ProviderError>, &'static str, f64) {
+            let mut conversation = provider.start("select 1");
+            let mut req = request();
+            let started = Instant::now();
+            let result = turn_with_retry(
+                provider,
+                &mut conversation,
+                &mut req,
+                fallback,
+                started + limit,
+            )
+            .await;
+            (result, req.model, started.elapsed().as_secs_f64())
+        }
+
+        #[tokio::test]
+        async fn an_overloaded_model_hands_over_to_the_fallback_at_once() {
+            let (provider, calls) = gemini(false).await;
+            let (turn, model, elapsed) = ask(&provider, Some(LITE), Duration::from_secs(20)).await;
+            assert_eq!(turn.unwrap().model, LITE);
+            assert_eq!(model, LITE, "later turns keep the fallback");
+            assert!(elapsed < 2.0, "no waiting before the fallback: {elapsed}s");
+            assert_eq!(*calls.lock().unwrap(), vec![MAIN, LITE]);
+        }
+
+        #[tokio::test]
+        async fn a_hanging_model_leaves_the_fallback_its_reserve() {
+            let (provider, calls) = gemini(true).await;
+            // Two thirds of 8s would leave 2.7s; the reserve keeps 5s, so the
+            // main model gets 3s.
+            let (turn, _, elapsed) = ask(&provider, Some(LITE), Duration::from_secs(8)).await;
+            assert_eq!(turn.unwrap().model, LITE);
+            assert!((2.9..5.0).contains(&elapsed), "{elapsed}s");
+            assert_eq!(calls.lock().unwrap().len(), 2);
+        }
+
+        #[tokio::test]
+        async fn without_a_fallback_a_hanging_model_ends_at_the_deadline() {
+            let (provider, calls) = gemini(true).await;
+            let (turn, model, elapsed) = ask(&provider, None, Duration::from_secs(4)).await;
+            assert!(matches!(turn, Err(ProviderError::Unavailable(_))));
+            assert_eq!(model, MAIN);
+            assert!((3.9..5.0).contains(&elapsed), "{elapsed}s");
+            assert_eq!(
+                calls.lock().unwrap().len(),
+                1,
+                "no retry without time for it"
+            );
+        }
+
+        #[tokio::test]
+        async fn the_fallback_is_not_used_for_itself() {
+            let (provider, calls) = gemini(false).await;
+            let (turn, _, _) = ask(&provider, Some(MAIN), Duration::from_secs(5)).await;
+            // Same model: one retry after a second, then the error.
+            assert!(turn.is_err());
+            assert_eq!(calls.lock().unwrap().len(), 2);
+        }
     }
 }
