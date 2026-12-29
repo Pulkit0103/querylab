@@ -288,11 +288,21 @@ column values are sent only if both of these allow it: the server
 | `ASSISTANT_RATE_LIMIT_PER_MINUTE` | `10` | per user |
 | `ASSISTANT_MONTHLY_TOKENS` | `2000000` | per workspace; `0` means no limit |
 | `ASSISTANT_DEMO_DAILY_REQUESTS` | `200` | for the whole demo account |
-| `ASSISTANT_TIMEOUT_SECS` / `ASSISTANT_MAX_OUTPUT_TOKENS` | `60` / `4096` | per provider call |
+| `ASSISTANT_FALLBACK_MODEL` | `gemini-3.5-flash-lite` (Gemini), none (Anthropic) | answers when the main model is overloaded, rate limited or too slow; `none` turns it off |
+| `ASSISTANT_TIMEOUT_SECS` | `45` | the whole request, schema lookup included; kept 5 s under `REQUEST_TIMEOUT_SECS`. With a fallback, the main model gets at most two thirds of it and the fallback at least 5 s |
+| `ASSISTANT_MAX_OUTPUT_TOKENS` | `4096` | per provider call |
 | `GEMINI_BASE_URL` / `GEMINI_API_VERSION` | Google's endpoint / `v1beta` | must be `https://` in production |
 | `ANTHROPIC_BASE_URL` / `ANTHROPIC_FALLBACKS` | Anthropic's endpoint / `default` | `none` turns off the server-side fallback model used when a request is declined |
 
-When the API starts, it logs the provider, model and tier, never the key.
+**Free tier in practice.** On the Gemini free tier the larger Flash models
+are often overloaded: they return `503` or stop responding. With the
+defaults, such a request waits up to about 30 s, then the fallback answers.
+For the demo, set `ASSISTANT_MODEL=gemini-3.5-flash-lite`, which answered
+Explain and Fix correctly in a few seconds in our checks. A paid key can use
+`gemini-3.8-flash` as the main model.
+
+When the API starts, it logs the provider, model, fallback, time limit and
+tier, never the key. Each reply names the model that answered.
 Usage is recorded per request in `assistant_usage`. Admins see the month's
 tokens on the Team Workspace page. Each request also writes an
 `assistant.requested` audit event, which contains no SQL.

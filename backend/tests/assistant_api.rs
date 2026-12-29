@@ -507,3 +507,93 @@ async fn gates_tier_quotas_and_access(pool: PgPool) {
     .await;
     assert_eq!(status, 404);
 }
+
+/// How the routing mock treats one model. (Timing, with models that hang,
+/// is covered by the unit tests in `services::assistant`.)
+#[derive(Clone, Copy)]
+enum Model {
+    Overloaded,
+    Answers,
+}
+
+type Calls = Arc<Mutex<Vec<String>>>;
+type Models = Arc<Vec<(&'static str, Model)>>;
+
+/// A Gemini stand-in that behaves per model (the model is in the URL) and
+/// records the order in which models were called.
+async fn gemini_by_model(models: Vec<(&'static str, Model)>) -> (String, Calls) {
+    let calls: Calls = Arc::default();
+    let state = (calls.clone(), Arc::new(models));
+    let app = Router::new()
+        .route(
+            "/v1beta/models/{call}",
+            post(
+                |State((calls, models)): State<(Calls, Models)>,
+                 axum::extract::Path(call): axum::extract::Path<String>| async move {
+                    let model = call.trim_end_matches(":generateContent").to_string();
+                    calls.lock().unwrap().push(model.clone());
+                    let behaviour = models
+                        .iter()
+                        .find(|(name, _)| *name == model)
+                        .map(|(_, b)| *b)
+                        .unwrap_or(Model::Overloaded);
+                    match behaviour {
+                        Model::Overloaded => (
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            Json(json!({ "error": { "code": 503, "message": "This model is currently experiencing high demand.", "status": "UNAVAILABLE" } })),
+                        ),
+                        Model::Answers => {
+                            let (_, mut reply) = answer("", "Returns one row.");
+                            reply["modelVersion"] = json!(model);
+                            (StatusCode::OK, Json(reply))
+                        }
+                    }
+                },
+            ),
+        )
+        .with_state(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{addr}"), calls)
+}
+
+#[sqlx::test(migrator = "querylab_api::database::MIGRATOR")]
+#[ignore = "requires DATABASE_URL and the sample database"]
+async fn an_overloaded_model_falls_back(pool: PgPool) {
+    const MAIN: &str = "gemini-3.8-flash";
+    const LITE: &str = "gemini-3.5-flash-lite";
+    let explain = |conn: &str| json!({ "connection_id": conn, "sql": "select 1" });
+
+    // The fallback answers, and the reply says which model did.
+    let (base, calls) =
+        gemini_by_model(vec![(MAIN, Model::Overloaded), (LITE, Model::Answers)]).await;
+    let (app, _) = common::app_with_config(pool.clone(), |c| {
+        enable(c, &base);
+        c.assistant.fallback_model = Some(LITE.into());
+    });
+    let (me, conn, workspace) = setup(&app, "fallback@example.com").await;
+    turn_on(&app, &me, &workspace).await;
+    let (status, body) = call(
+        &app,
+        &me,
+        "POST",
+        "/api/assistant/explain",
+        Some(explain(&conn)),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["model"], LITE);
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![MAIN.to_string(), LITE.to_string()]
+    );
+    let model: String = sqlx::query_scalar("SELECT model FROM assistant_usage")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        model, LITE,
+        "usage is recorded against the model that answered"
+    );
+}

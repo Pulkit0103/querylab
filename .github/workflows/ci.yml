@@ -152,6 +152,7 @@ jobs:
           set -euo pipefail
           helm template ql querylab --set assistant.enabled=true --set assistant.provider=gemini \
             --set assistant.effort.explain=low --set assistant.modelPerAction.fix=gemini-3.6-flash \
+            --set assistant.fallbackModel=none \
             --set ingress.enabled=true > gemini.yaml
           helm template ql querylab --set assistant.enabled=true --set assistant.provider=anthropic \
             --set assistant.tier=paid > anthropic.yaml
@@ -159,6 +160,7 @@ jobs:
           grep -q 'ASSISTANT_PROVIDER: "gemini"' gemini.yaml
           grep -q 'ASSISTANT_EFFORT_EXPLAIN: "low"' gemini.yaml
           grep -q 'ASSISTANT_MODEL_FIX: "gemini-3.6-flash"' gemini.yaml
+          grep -q 'ASSISTANT_FALLBACK_MODEL: "none"' gemini.yaml
           grep -q 'name: GEMINI_API_KEY' gemini.yaml
           grep -q 'kind: Ingress' gemini.yaml
           grep -q 'ASSISTANT_PROVIDER: "anthropic"' anthropic.yaml
