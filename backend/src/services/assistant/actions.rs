@@ -25,6 +25,8 @@ const MAX_CONTEXT_TABLES: usize = 20;
 const MAX_CONTEXT_COLUMNS: usize = 200;
 /// Other table names listed when the SQL names unknown tables.
 const MAX_LISTED_NAMES: usize = 300;
+/// Tables described because their names are close to a misspelt one.
+const MAX_CLOSE_TABLES: usize = 5;
 
 const BASE_RULES: &str = "You are the SQL assistant in QueryLab, a web client for PostgreSQL databases.
 
@@ -209,26 +211,7 @@ pub fn schema_context(catalog: &[CatalogEntry], sql: &str, list_others: bool) ->
     } else {
         out.push_str("Tables and views the SQL names (schema.name (kind): column type, ...):\n");
         for entry in named.iter().take(MAX_CONTEXT_TABLES) {
-            let columns: Vec<String> = entry
-                .columns
-                .iter()
-                .zip(entry.column_types.iter())
-                .take(MAX_CONTEXT_COLUMNS)
-                .map(|(c, t)| format!("{c} {t}"))
-                .collect();
-            let more = entry.columns.len().saturating_sub(MAX_CONTEXT_COLUMNS);
-            out.push_str(&format!(
-                "{}.{} ({}): {}{}\n",
-                entry.schema,
-                entry.table,
-                entry.kind,
-                columns.join(", "),
-                if more > 0 {
-                    format!(", and {more} more columns")
-                } else {
-                    String::new()
-                }
-            ));
+            out.push_str(&describe(entry));
         }
         if named.len() > MAX_CONTEXT_TABLES {
             out.push_str(&format!(
@@ -238,6 +221,23 @@ pub fn schema_context(catalog: &[CatalogEntry], sql: &str, list_others: bool) ->
         }
     }
     if (list_others || named.is_empty()) && !others.is_empty() {
+        // A misspelt name: describe the tables it was probably meant to be,
+        // so a corrected statement can use their real columns.
+        let unknown: Vec<&String> = words
+            .iter()
+            .filter(|w| !catalog.iter().any(|e| e.table.eq_ignore_ascii_case(w)))
+            .collect();
+        let close: Vec<&&CatalogEntry> = others
+            .iter()
+            .filter(|e| unknown.iter().any(|w| close_names(w, &e.table)))
+            .take(MAX_CLOSE_TABLES)
+            .collect();
+        if !close.is_empty() {
+            out.push_str("Tables and views with names close to ones the SQL uses:\n");
+            for entry in close {
+                out.push_str(&describe(entry));
+            }
+        }
         let names: Vec<String> = others
             .iter()
             .take(MAX_LISTED_NAMES)
@@ -254,6 +254,60 @@ pub fn schema_context(catalog: &[CatalogEntry], sql: &str, list_others: bool) ->
         ));
     }
     out
+}
+
+/// One table: `schema.name (kind): column type, ...`.
+fn describe(entry: &CatalogEntry) -> String {
+    let columns: Vec<String> = entry
+        .columns
+        .iter()
+        .zip(entry.column_types.iter())
+        .take(MAX_CONTEXT_COLUMNS)
+        .map(|(c, t)| format!("{c} {t}"))
+        .collect();
+    let more = entry.columns.len().saturating_sub(MAX_CONTEXT_COLUMNS);
+    format!(
+        "{}.{} ({}): {}{}\n",
+        entry.schema,
+        entry.table,
+        entry.kind,
+        columns.join(", "),
+        if more > 0 {
+            format!(", and {more} more columns")
+        } else {
+            String::new()
+        }
+    )
+}
+
+/// Whether `word` looks like a misspelling of `table`: a few letters apart
+/// (one for short names, up to a quarter of the name for longer ones).
+fn close_names(word: &str, table: &str) -> bool {
+    let word = word.to_lowercase();
+    let table = table.to_lowercase();
+    if word.chars().count() < 3 || word == table || word.len() > 63 || table.len() > 63 {
+        return false;
+    }
+    let allowed = (table.chars().count() / 4).max(1);
+    edit_distance(&word, &table) <= allowed
+}
+
+/// Levenshtein distance between two short strings.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = (above + 1)
+                .min(row[j] + 1)
+                .min(diagonal + usize::from(ca != *cb));
+            diagonal = above;
+        }
+    }
+    row[b.len()]
 }
 
 /// Fix lists other tables for errors about unknown names.
@@ -346,6 +400,31 @@ mod tests {
         let ctx = schema_context(&catalog(), "select * from employees", true);
         assert!(ctx.contains("public.employees (table)"));
         assert!(ctx.contains("sales.orders"));
+    }
+
+    #[test]
+    fn context_describes_tables_close_to_a_misspelt_name() {
+        // `orderz` is one letter off `orders`: its columns are given, so a fix
+        // can use them. Unrelated tables stay names only.
+        let ctx = schema_context(&catalog(), "select total from sales.orderz", true);
+        assert!(ctx.contains("names close to ones the SQL uses"));
+        assert!(ctx.contains("sales.orders (table): id bigint, total numeric(10,2)"));
+        assert!(!ctx.contains("public.departments (table)"));
+        assert!(ctx.contains("public.departments"));
+        // Nothing close: no extra section.
+        let ctx = schema_context(&catalog(), "select * from invoices", true);
+        assert!(!ctx.contains("names close"));
+    }
+
+    #[test]
+    fn close_names_allow_a_few_letters() {
+        assert!(close_names("book", "books"));
+        assert!(close_names("departmens", "departments"));
+        assert!(close_names("employes", "Employees"));
+        assert!(!close_names("books", "books"));
+        assert!(!close_names("id", "ids"), "too short to guess");
+        assert!(!close_names("orders", "customers"));
+        assert_eq!(edit_distance("kitten", "sitting"), 3);
     }
 
     #[test]
